@@ -174,7 +174,7 @@ export default function App() {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Canvas context not available');
 
-    // 1. Background Gradient
+    // Background Gradient
     const bgGrad = ctx.createLinearGradient(0, 0, 0, canvas.height);
     bgGrad.addColorStop(0, '#065f46');
     bgGrad.addColorStop(0.5, '#022c22');
@@ -182,9 +182,9 @@ export default function App() {
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // 2. Gold Border
+    // Gold Border
     ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 12;
+    ctx.lineWidth = isIdCard ? 14 : 12;
     ctx.strokeRect(6, 6, canvas.width - 12, canvas.height - 12);
 
     const loadImage = (src: string): Promise<HTMLImageElement> => {
@@ -197,6 +197,17 @@ export default function App() {
       });
     };
 
+    const drawContain = (img: HTMLImageElement, x: number, y: number, maxW: number, maxH: number) => {
+      const hRatio = maxW / img.width;
+      const vRatio = maxH / img.height;
+      const ratio = Math.min(hRatio, vRatio);
+      const w = img.width * ratio;
+      const h = img.height * ratio;
+      const dx = x + (maxW - w) / 2;
+      const dy = y + (maxH - h) / 2;
+      ctx.drawImage(img, dx, dy, w, h);
+    };
+
     try {
       const [logo1, logo2, agentImg] = await Promise.all([
         loadImage('/assets/aistudio/Logo_UmrahBISA_98b467bf.png'),
@@ -204,30 +215,51 @@ export default function App() {
         loadImage(photoUrl || 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="150" height="150"><circle cx="75" cy="75" r="75" fill="%23047857"/></svg>')
       ]);
 
-      // Header Box
+      // Top Header Row matching live preview:
+      // Left Logo Container (White rounded box)
+      const leftBoxX = 40;
+      const leftBoxY = 40;
+      const leftBoxW = 280;
+      const leftBoxH = 95;
       ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
       ctx.beginPath();
-      ctx.roundRect(30, 30, canvas.width - 60, 110, 20);
+      ctx.roundRect(leftBoxX, leftBoxY, leftBoxW, leftBoxH, 16);
+      ctx.fill();
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      drawContain(logo1, leftBoxX + 15, leftBoxY + 12, 115, 70);
+      drawContain(logo2, leftBoxX + 140, leftBoxY + 12, 115, 70);
+
+      // Right Accreditation & PPIU/PIHK info
+      const rightX = canvas.width - 45;
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.roundRect(canvas.width - 320, leftBoxY, 275, 32, 16);
       ctx.fill();
 
-      // Logos
-      ctx.drawImage(logo1, 45, 45, 80, 80);
-      ctx.drawImage(logo2, 135, 45, 80, 80);
-
-      // Accreditation & PPIU/PIHK
       ctx.fillStyle = '#022c22';
-      ctx.font = 'bold 16px sans-serif';
+      ctx.font = 'bold 14px sans-serif';
       ctx.textAlign = 'right';
-      ctx.fillText('AKREDITASI "A" (2024)', canvas.width - 50, 65);
-      
-      ctx.font = 'bold 13px monospace';
-      ctx.fillStyle = '#047857';
-      ctx.fillText('PPIU: 29042200007580001', canvas.width - 50, 95);
-      ctx.fillText('PIHK: 29042200007580005', canvas.width - 50, 120);
+      ctx.fillText('AKREDITASI "A" (2024)', rightX - 15, leftBoxY + 22);
+
+      ctx.font = 'bold 12px monospace';
+      ctx.fillStyle = '#d1fae5';
+      ctx.fillText('PPIU: 29042200007580001', rightX, leftBoxY + 60);
+      ctx.fillText('PIHK: 29042200007580005', rightX, leftBoxY + 82);
+
+      // Top Header Divider Line matching live preview
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.3)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(40, 160);
+      ctx.lineTo(canvas.width - 40, 160);
+      ctx.stroke();
 
       // Agent Photo
       const centerX = canvas.width / 2;
-      const centerY = isIdCard ? 380 : isTwibbon ? 330 : isSquare ? 330 : 260;
+      const centerY = isIdCard ? 390 : isTwibbon ? 330 : isSquare ? 330 : 260;
       const photoSize = 180;
 
       ctx.save();
@@ -235,7 +267,7 @@ export default function App() {
       ctx.arc(centerX, centerY, photoSize / 2, 0, Math.PI * 2);
       ctx.closePath();
       ctx.clip();
-      ctx.drawImage(agentImg, centerX - photoSize / 2, centerY - photoSize / 2, photoSize, photoSize);
+      drawContain(agentImg, centerX - photoSize / 2, centerY - photoSize / 2, photoSize, photoSize);
       ctx.restore();
 
       // Photo border
