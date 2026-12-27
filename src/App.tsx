@@ -554,23 +554,28 @@ export default function App() {
               {/* THE CARD RENDER CONTAINER */}
               <div 
                 ref={cardRef} 
+                style={{
+                  background: 'linear-gradient(to bottom, #065f46, #022c22, #020617)',
+                  borderColor: '#f59e0b',
+                  color: '#ffffff',
+                }}
                 className={`relative overflow-hidden shadow-2xl transition-all ${
                   templateType === 'idcard' 
-                    ? 'w-[380px] h-[600px] rounded-3xl bg-gradient-to-b from-emerald-800 via-emerald-950 to-slate-950 border-4 border-amber-400 flex flex-col justify-between p-6 text-white shadow-emerald-900/50'
+                    ? 'w-[380px] h-[600px] rounded-3xl border-4 flex flex-col justify-between p-6'
                     : templateType === 'twibbon'
-                    ? 'w-[420px] h-[420px] rounded-3xl bg-gradient-to-tr from-emerald-800 via-emerald-900 to-emerald-950 border-4 border-amber-400 flex flex-col justify-between p-5 text-white shadow-emerald-900/50'
+                    ? 'w-[420px] h-[420px] rounded-3xl border-4 flex flex-col justify-between p-5'
                     : templateType === 'square'
-                    ? 'w-[400px] h-[400px] rounded-full bg-gradient-to-tr from-emerald-800 via-emerald-950 to-emerald-950 border-8 border-amber-400 flex flex-col items-center justify-center p-6 text-center text-white relative shadow-emerald-900/50'
-                    : 'w-[500px] h-[300px] rounded-2xl bg-gradient-to-r from-emerald-800 via-emerald-950 to-emerald-950 border-4 border-amber-400 p-6 flex flex-col justify-between text-white shadow-emerald-900/50'
+                    ? 'w-[400px] h-[400px] rounded-full border-8 flex flex-col items-center justify-center p-6 text-center relative'
+                    : 'w-[500px] h-[300px] rounded-2xl border-4 p-6 flex flex-col justify-between'
                 }`}
               >
                 {/* Background Islamic Geometric Pattern Watermark */}
                 <div className="absolute inset-0 opacity-10 pointer-events-none bg-[radial-gradient(#f59e0b_1px,transparent_1px)] [background-size:16px_16px]"></div>
 
                 {/* Top Branding Header with Both Official Logos */}
-                <div className="relative z-10 flex items-center justify-between border-b border-amber-400/30 pb-3">
+                <div style={{ borderColor: 'rgba(245, 158, 11, 0.3)' }} className="relative z-10 flex items-center justify-between border-b pb-3">
                   <div className="flex items-center gap-2">
-                    <div className="bg-white/90 p-1.5 rounded-2xl shadow-lg border-2 border-amber-400 flex items-center gap-2">
+                    <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.95)', borderColor: '#f59e0b' }} className="p-1.5 rounded-2xl shadow-lg border-2 flex items-center gap-2">
                       <img 
                         src="/assets/aistudio/Logo_UmrahBISA_98b467bf.png" 
                         alt="Logo UmrahBISA" 
@@ -584,11 +589,11 @@ export default function App() {
                     </div>
                   </div>
                   <div className="text-right">
-                    <span className="text-[10px] bg-amber-400 text-emerald-950 px-2.5 py-0.5 rounded-full font-extrabold uppercase shadow">
+                    <span style={{ backgroundColor: '#f59e0b', color: '#022c22' }} className="text-[10px] px-2.5 py-0.5 rounded-full font-extrabold uppercase shadow">
                       Akreditasi "A" (2024)
                     </span>
-                    <p className="text-[9px] text-emerald-100 mt-1 leading-tight font-mono font-bold">PPIU: 29042200007580001</p>
-                    <p className="text-[9px] text-emerald-100 leading-tight font-mono font-bold">PIHK: 29042200007580005</p>
+                    <p style={{ color: '#d1fae5' }} className="text-[9px] mt-1 leading-tight font-mono font-bold">PPIU: 29042200007580001</p>
+                    <p style={{ color: '#d1fae5' }} className="text-[9px] leading-tight font-mono font-bold">PIHK: 29042200007580005</p>
                   </div>
                 </div>
 
@@ -596,31 +601,32 @@ export default function App() {
                 {templateType === 'idcard' && (
                   <div className="relative z-10 flex flex-col items-center text-center my-auto">
                     <div className="relative mb-3">
-                      <div className="absolute -inset-1.5 bg-gradient-to-r from-amber-400 to-yellow-200 rounded-full blur opacity-70"></div>
+                      <div className="absolute -inset-1.5 rounded-full blur opacity-70" style={{ background: 'linear-gradient(to right, #f59e0b, #fef08a)' }}></div>
                       <img
                         src={photoUrl}
                         alt="Agent"
-                        className="relative w-28 h-28 rounded-full object-cover border-4 border-emerald-950 shadow-xl"
+                        className="relative w-28 h-28 rounded-full object-cover border-4 shadow-xl"
+                        style={{ borderColor: '#022c22' }}
                       />
-                      <span className="absolute bottom-0 right-0 bg-emerald-600 text-amber-300 p-1 rounded-full border-2 border-emerald-950 shadow">
+                      <span className="absolute bottom-0 right-0 p-1 rounded-full border-2 shadow" style={{ backgroundColor: '#047857', color: '#fde047', borderColor: '#022c22' }}>
                         <CheckCircle2 className="w-4 h-4" />
                       </span>
                     </div>
 
                     <h2 className="text-xl font-black text-white tracking-wide">{fullName || 'Nama Agen Resmi'}</h2>
-                    <span className="inline-block px-3 py-1 bg-amber-400/20 border border-amber-400/50 text-amber-300 rounded-full text-xs font-mono font-bold mt-1">
+                    <span style={{ backgroundColor: 'rgba(245, 158, 11, 0.2)', borderColor: 'rgba(245, 158, 11, 0.5)', color: '#fde047' }} className="inline-block px-3 py-1 border rounded-full text-xs font-mono font-bold mt-1">
                       {uniqueCode}
                     </span>
-                    <p className="text-sm text-emerald-200 font-bold mt-1">{role}</p>
+                    <p style={{ color: '#a7f3d0' }} className="text-sm font-bold mt-1">{role}</p>
 
-                    <div className="mt-3 bg-emerald-900/70 border border-emerald-700/60 rounded-xl px-3.5 py-2.5 w-full text-left space-y-1.5 text-xs text-emerald-100">
+                    <div style={{ backgroundColor: 'rgba(6, 95, 70, 0.7)', borderColor: 'rgba(5, 150, 105, 0.6)' }} className="mt-3 border rounded-xl px-3.5 py-2.5 w-full text-left space-y-1.5 text-xs text-emerald-100">
                       <div className="flex items-center gap-2">
-                        <MapPin className="w-4 h-4 text-amber-400 shrink-0" />
-                        <span>Domisili: <strong>{city || 'Jakarta'}</strong> ({branch})</span>
+                        <MapPin style={{ color: '#f59e0b' }} className="w-4 h-4 shrink-0" />
+                        <span>Domisili: <strong style={{ color: '#ffffff' }}>{city || 'Jakarta'}</strong> ({branch})</span>
                       </div>
                       <div className="flex items-center gap-2">
-                        <Phone className="w-4 h-4 text-amber-400 shrink-0" />
-                        <span>WA: <strong>{phone || '0812xxxxxxx'}</strong></span>
+                        <Phone style={{ color: '#f59e0b' }} className="w-4 h-4 shrink-0" />
+                        <span>WA: <strong style={{ color: '#ffffff' }}>{phone || '0812xxxxxxx'}</strong></span>
                       </div>
                     </div>
                   </div>
@@ -629,19 +635,20 @@ export default function App() {
                 {templateType === 'twibbon' && (
                   <div className="relative z-10 flex flex-col items-center text-center my-auto">
                     <div className="relative mb-2">
-                      <div className="absolute -inset-1 bg-amber-400 rounded-full blur-sm opacity-80"></div>
+                      <div className="absolute -inset-1 rounded-full blur-sm opacity-80" style={{ backgroundColor: '#f59e0b' }}></div>
                       <img
                         src={photoUrl}
                         alt="Agent"
-                        className="relative w-24 h-24 rounded-full object-cover border-3 border-emerald-950 shadow-lg"
+                        className="relative w-24 h-24 rounded-full object-cover border-3 shadow-lg"
+                        style={{ borderColor: '#022c22' }}
                       />
                     </div>
                     <h3 className="text-lg font-black text-white">{fullName || 'Nama Agen'}</h3>
-                    <span className="inline-block px-3 py-0.5 bg-emerald-600/70 border border-emerald-500/60 text-amber-300 font-bold text-xs rounded-full mt-1">
+                    <span style={{ backgroundColor: 'rgba(4, 120, 87, 0.7)', borderColor: 'rgba(16, 185, 129, 0.6)', color: '#fde047' }} className="inline-block px-3 py-0.5 border font-bold text-xs rounded-full mt-1">
                       {role}
                     </span>
-                    <p className="text-xs text-amber-300 font-mono font-bold mt-1">{uniqueCode} | {city}</p>
-                    <div className="bg-emerald-950/90 border border-amber-400/50 rounded-xl px-4 py-1.5 mt-2 text-xs text-emerald-100 font-semibold">
+                    <p style={{ color: '#fde047' }} className="text-xs font-mono font-bold mt-1">{uniqueCode} | {city}</p>
+                    <div style={{ backgroundColor: 'rgba(2, 44, 34, 0.9)', borderColor: 'rgba(245, 158, 11, 0.5)' }} className="border rounded-xl px-4 py-1.5 mt-2 text-xs text-emerald-100 font-semibold">
                       ✨ Mitra Resmi UmrahBISA
                     </div>
                   </div>
@@ -652,14 +659,15 @@ export default function App() {
                     <img
                       src={photoUrl}
                       alt="Agent"
-                      className="w-24 h-24 rounded-full object-cover border-4 border-amber-400 shadow-2xl mb-2"
+                      className="w-24 h-24 rounded-full object-cover border-4 shadow-2xl mb-2"
+                      style={{ borderColor: '#f59e0b' }}
                     />
                     <h3 className="text-base font-black text-white">{fullName || 'Nama Agen'}</h3>
-                    <span className="text-xs bg-emerald-800 text-amber-300 px-3 py-0.5 rounded-full font-bold mt-1">
+                    <span style={{ backgroundColor: '#065f46', color: '#fde047' }} className="text-xs px-3 py-0.5 rounded-full font-bold mt-1">
                       {role}
                     </span>
-                    <span className="text-xs text-amber-300 font-mono font-bold mt-1">{uniqueCode}</span>
-                    <p className="text-xs text-emerald-200 mt-1">{city} - {branch}</p>
+                    <span style={{ color: '#fde047' }} className="text-xs font-mono font-bold mt-1">{uniqueCode}</span>
+                    <p style={{ color: '#a7f3d0' }} className="text-xs mt-1">{city} - {branch}</p>
                   </div>
                 )}
 
@@ -668,24 +676,25 @@ export default function App() {
                     <img
                       src={photoUrl}
                       alt="Agent"
-                      className="w-24 h-24 rounded-2xl object-cover border-2 border-amber-400 shadow-xl shrink-0"
+                      className="w-24 h-24 rounded-2xl object-cover border-2 shadow-xl shrink-0"
+                      style={{ borderColor: '#f59e0b' }}
                     />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 mb-1">
-                        <span className="text-[10px] bg-amber-400 text-emerald-950 px-2 py-0.5 rounded font-bold">AGEN RESMI</span>
-                        <span className="text-[10px] bg-emerald-700 text-amber-300 px-2 py-0.5 rounded font-bold">{role}</span>
+                        <span style={{ backgroundColor: '#f59e0b', color: '#022c22' }} className="text-[10px] px-2 py-0.5 rounded font-bold">AGEN RESMI</span>
+                        <span style={{ backgroundColor: '#047857', color: '#fde047' }} className="text-[10px] px-2 py-0.5 rounded font-bold">{role}</span>
                       </div>
                       <h3 className="text-lg font-black text-white truncate">{fullName || 'Nama Agen Resmi'}</h3>
-                      <p className="text-sm text-amber-300 font-mono font-bold">{uniqueCode}</p>
-                      <p className="text-xs text-emerald-200 mt-0.5">{city} | {phone} ({branch})</p>
+                      <p style={{ color: '#fde047' }} className="text-sm font-mono font-bold">{uniqueCode}</p>
+                      <p style={{ color: '#a7f3d0' }} className="text-xs mt-0.5">{city} | {phone} ({branch})</p>
                     </div>
                   </div>
                 )}
 
                 {/* Bottom Footer Stamp */}
-                <div className="relative z-10 pt-2 border-t border-amber-400/30 flex justify-between items-center text-[10px] text-emerald-200 font-semibold">
+                <div style={{ borderColor: 'rgba(245, 158, 11, 0.3)' }} className="relative z-10 pt-2 border-t flex justify-between items-center text-[10px] text-emerald-200 font-semibold">
                   <span>www.umrahbisa.com</span>
-                  <span className="font-bold text-amber-300">#SemuaBISAUmrah</span>
+                  <span style={{ color: '#fde047' }} className="font-bold">#SemuaBISAUmrah</span>
                 </div>
               </div>
 
