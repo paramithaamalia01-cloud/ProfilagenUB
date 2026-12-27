@@ -29,7 +29,6 @@ import {
   RefreshCw,
   Eye
 } from 'lucide-react';
-import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 import confetti from 'canvas-confetti';
 
@@ -103,6 +102,7 @@ export default function App() {
   const [tagline] = useState('Umrah BISA, Semua BISA Umrah');
   const [photoUrl, setPhotoUrl] = useState('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="150" height="150" viewBox="0 0 24 24" fill="none" stroke="%23047857" stroke-width="1.5"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/></svg>');
   const [templateType, setTemplateType] = useState<'idcard' | 'twibbon' | 'square' | 'banner'>('idcard');
+  const [isCardGenerated, setIsCardGenerated] = useState(false);
 
   // Admin state
   const [isAdminLoggedIn, setIsAdminLoggedIn] = useState(false);
@@ -152,14 +152,13 @@ export default function App() {
     };
 
     setAgents([newAgent, ...agents]);
+    setIsCardGenerated(true);
     confetti({
       particleCount: 100,
       spread: 70,
       origin: { y: 0.6 }
     });
 
-    setActiveTab('directory');
-    setSelectedAgentForView(newAgent);
     alert('Berhasil! Kartu & Profil Agen Anda telah dibuat dan tersimpan di database privat.');
   };
 
@@ -685,190 +684,201 @@ export default function App() {
 
             {/* Preview Column */}
             <div className="lg:col-span-6 sticky top-24 flex flex-col items-center">
-              <div className="w-full flex flex-wrap justify-between items-center gap-2 mb-3">
-                <span className="text-sm font-bold text-slate-300 flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping"></span>
-                  Live Preview Kartu & Profil
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={downloadCardImage}
-                    disabled={isDownloading}
-                    className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-lg transition disabled:opacity-50"
+              {!isCardGenerated ? (
+                <div className="w-full bg-slate-800/80 border border-slate-700/80 rounded-3xl p-12 text-center shadow-xl space-y-4 my-auto">
+                  <div className="w-16 h-16 bg-amber-400/20 border border-amber-400 text-amber-400 rounded-2xl flex items-center justify-center mx-auto shadow">
+                    <Sparkles className="w-8 h-8" />
+                  </div>
+                  <h3 className="text-lg font-bold text-white">Live Preview Kartu Agen</h3>
+                  <p className="text-xs text-slate-400 max-w-sm mx-auto leading-relaxed">
+                    Silakan isi formulir data diri di sebelah kiri, lalu klik tombol <strong className="text-amber-400">"Simpan & Buat Kartu Agen Sekarang"</strong> untuk memunculkan pratinjau kartu dan tombol unduh.
+                  </p>
+                </div>
+              ) : (
+                <div className="w-full flex flex-col items-center">
+                  <div className="w-full flex flex-wrap justify-between items-center gap-2 mb-3">
+                    <span className="text-sm font-bold text-slate-300 flex items-center gap-2">
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping"></span>
+                      Live Preview Kartu & Profil
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={downloadCardImage}
+                        disabled={isDownloading}
+                        className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-lg transition disabled:opacity-50"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        {isDownloading ? 'Memproses...' : 'PNG'}
+                      </button>
+                      <button
+                        onClick={downloadCardPDF}
+                        disabled={isDownloading}
+                        className="px-3.5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-lg transition disabled:opacity-50"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        {isDownloading ? 'Memproses...' : 'PDF'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* THE CARD RENDER CONTAINER */}
+                  <div 
+                    ref={cardRef} 
+                    style={{
+                      background: 'linear-gradient(to bottom, #065f46, #022c22, #020617)',
+                      borderColor: '#f59e0b',
+                      color: '#ffffff',
+                    }}
+                    className={`relative overflow-hidden shadow-2xl transition-all ${
+                      templateType === 'idcard' 
+                        ? 'w-[380px] h-[600px] rounded-3xl border-4 flex flex-col justify-between p-6'
+                        : templateType === 'twibbon'
+                        ? 'w-[420px] h-[420px] rounded-3xl border-4 flex flex-col justify-between p-5'
+                        : templateType === 'square'
+                        ? 'w-[400px] h-[400px] rounded-full border-8 flex flex-col items-center justify-center p-6 text-center relative'
+                        : 'w-[500px] h-[300px] rounded-2xl border-4 p-6 flex flex-col justify-between'
+                    }`}
                   >
-                    <Download className="w-3.5 h-3.5" />
-                    {isDownloading ? 'Memproses...' : 'PNG'}
-                  </button>
-                  <button
-                    onClick={downloadCardPDF}
-                    disabled={isDownloading}
-                    className="px-3.5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-lg transition disabled:opacity-50"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    {isDownloading ? 'Memproses...' : 'PDF'}
-                  </button>
-                </div>
-              </div>
+                    {/* Background Islamic Geometric Pattern Watermark */}
+                    <div className="absolute inset-0 opacity-10 pointer-events-none bg-[radial-gradient(#f59e0b_1px,transparent_1px)] [background-size:16px_16px]"></div>
 
-              {/* THE CARD RENDER CONTAINER */}
-              <div 
-                ref={cardRef} 
-                style={{
-                  background: 'linear-gradient(to bottom, #065f46, #022c22, #020617)',
-                  borderColor: '#f59e0b',
-                  color: '#ffffff',
-                }}
-                className={`relative overflow-hidden shadow-2xl transition-all ${
-                  templateType === 'idcard' 
-                    ? 'w-[380px] h-[600px] rounded-3xl border-4 flex flex-col justify-between p-6'
-                    : templateType === 'twibbon'
-                    ? 'w-[420px] h-[420px] rounded-3xl border-4 flex flex-col justify-between p-5'
-                    : templateType === 'square'
-                    ? 'w-[400px] h-[400px] rounded-full border-8 flex flex-col items-center justify-center p-6 text-center relative'
-                    : 'w-[500px] h-[300px] rounded-2xl border-4 p-6 flex flex-col justify-between'
-                }`}
-              >
-                {/* Background Islamic Geometric Pattern Watermark */}
-                <div className="absolute inset-0 opacity-10 pointer-events-none bg-[radial-gradient(#f59e0b_1px,transparent_1px)] [background-size:16px_16px]"></div>
-
-                {/* Top Branding Header with Both Official Logos */}
-                <div style={{ borderColor: 'rgba(245, 158, 11, 0.3)' }} className="relative z-10 flex items-center justify-between border-b pb-3">
-                  <div className="flex items-center gap-2">
-                    <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.95)', borderColor: '#f59e0b' }} className="p-1.5 rounded-2xl shadow-lg border-2 flex items-center gap-2">
-                      <img 
-                        src="/assets/aistudio/Logo_UmrahBISA_98b467bf.png" 
-                        alt="Logo UmrahBISA" 
-                        crossOrigin="anonymous"
-                        className="w-12 h-12 object-contain" 
-                      />
-                      <img 
-                        src="/assets/aistudio/Logo_Alzam_f3f29718.png" 
-                        alt="Logo PT Alzam" 
-                        crossOrigin="anonymous"
-                        className="w-12 h-12 object-contain" 
-                      />
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <span style={{ backgroundColor: '#f59e0b', color: '#022c22' }} className="text-[10px] px-2.5 py-0.5 rounded-full font-extrabold uppercase shadow">
-                      Akreditasi "A" (2024)
-                    </span>
-                    <p style={{ color: '#d1fae5' }} className="text-[9px] mt-1 leading-tight font-mono font-bold">PPIU: 29042200007580001</p>
-                    <p style={{ color: '#d1fae5' }} className="text-[9px] leading-tight font-mono font-bold">PIHK: 29042200007580005</p>
-                  </div>
-                </div>
-
-                {/* Center Content based on template */}
-                {templateType === 'idcard' && (
-                  <div className="relative z-10 flex flex-col items-center text-center my-auto">
-                    <div className="relative mb-3">
-                      <div className="absolute -inset-1.5 rounded-full blur opacity-70" style={{ background: 'linear-gradient(to right, #f59e0b, #fef08a)' }}></div>
-                      <img
-                        src={photoUrl}
-                        alt="Agent"
-                        crossOrigin="anonymous"
-                        className="relative w-28 h-28 rounded-full object-cover border-4 shadow-xl"
-                        style={{ borderColor: '#022c22' }}
-                      />
-                      <span className="absolute bottom-0 right-0 p-1 rounded-full border-2 shadow" style={{ backgroundColor: '#047857', color: '#fde047', borderColor: '#022c22' }}>
-                        <CheckCircle2 className="w-4 h-4" />
-                      </span>
-                    </div>
-
-                    <h2 className="text-xl font-black text-white tracking-wide">{fullName || 'Nama Agen Resmi'}</h2>
-                    <span style={{ backgroundColor: 'rgba(245, 158, 11, 0.2)', borderColor: 'rgba(245, 158, 11, 0.5)', color: '#fde047' }} className="inline-block px-3 py-1 border rounded-full text-xs font-mono font-bold mt-1">
-                      {uniqueCode}
-                    </span>
-                    <p style={{ color: '#a7f3d0' }} className="text-sm font-bold mt-1">{role}</p>
-
-                    <div style={{ backgroundColor: 'rgba(6, 95, 70, 0.7)', borderColor: 'rgba(5, 150, 105, 0.6)' }} className="mt-3 border rounded-xl px-3.5 py-2.5 w-full text-left space-y-1.5 text-xs text-emerald-100">
+                    {/* Top Branding Header with Both Official Logos */}
+                    <div style={{ borderColor: 'rgba(245, 158, 11, 0.3)' }} className="relative z-10 flex items-center justify-between border-b pb-3">
                       <div className="flex items-center gap-2">
-                        <MapPin style={{ color: '#f59e0b' }} className="w-4 h-4 shrink-0" />
-                        <span>Domisili: <strong style={{ color: '#ffffff' }}>{city || 'Jakarta'}</strong> ({branch})</span>
+                        <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.95)', borderColor: '#f59e0b' }} className="p-1.5 rounded-2xl shadow-lg border-2 flex items-center gap-2">
+                          <img 
+                            src="/assets/aistudio/Logo_UmrahBISA_98b467bf.png" 
+                            alt="Logo UmrahBISA" 
+                            crossOrigin="anonymous"
+                            className="w-12 h-12 object-contain" 
+                          />
+                          <img 
+                            src="/assets/aistudio/Logo_Alzam_f3f29718.png" 
+                            alt="Logo PT Alzam" 
+                            crossOrigin="anonymous"
+                            className="w-12 h-12 object-contain" 
+                          />
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <Phone style={{ color: '#f59e0b' }} className="w-4 h-4 shrink-0" />
-                        <span>WA: <strong style={{ color: '#ffffff' }}>{phone || '0812xxxxxxx'}</strong></span>
+                      <div className="text-right">
+                        <span style={{ backgroundColor: '#f59e0b', color: '#022c22' }} className="text-[10px] px-2.5 py-0.5 rounded-full font-extrabold uppercase shadow">
+                          Akreditasi "A" (2024)
+                        </span>
+                        <p style={{ color: '#d1fae5' }} className="text-[9px] mt-1 leading-tight font-mono font-bold">PPIU: 29042200007580001</p>
+                        <p style={{ color: '#d1fae5' }} className="text-[9px] leading-tight font-mono font-bold">PIHK: 29042200007580005</p>
                       </div>
                     </div>
-                  </div>
-                )}
 
-                {templateType === 'twibbon' && (
-                  <div className="relative z-10 flex flex-col items-center text-center my-auto">
-                    <div className="relative mb-2">
-                      <div className="absolute -inset-1 rounded-full blur-sm opacity-80" style={{ backgroundColor: '#f59e0b' }}></div>
-                      <img
-                        src={photoUrl}
-                        alt="Agent"
-                        className="relative w-24 h-24 rounded-full object-cover border-3 shadow-lg"
-                        style={{ borderColor: '#022c22' }}
-                      />
-                    </div>
-                    <h3 className="text-lg font-black text-white">{fullName || 'Nama Agen'}</h3>
-                    <span style={{ backgroundColor: 'rgba(4, 120, 87, 0.7)', borderColor: 'rgba(16, 185, 129, 0.6)', color: '#fde047' }} className="inline-block px-3 py-0.5 border font-bold text-xs rounded-full mt-1">
-                      {role}
-                    </span>
-                    <p style={{ color: '#fde047' }} className="text-xs font-mono font-bold mt-1">{uniqueCode} | {city}</p>
-                    <div style={{ backgroundColor: 'rgba(2, 44, 34, 0.9)', borderColor: 'rgba(245, 158, 11, 0.5)' }} className="border rounded-xl px-4 py-1.5 mt-2 text-xs text-emerald-100 font-semibold">
-                      ✨ Mitra Resmi UmrahBISA
-                    </div>
-                  </div>
-                )}
+                    {/* Center Content based on template */}
+                    {templateType === 'idcard' && (
+                      <div className="relative z-10 flex flex-col items-center text-center my-auto">
+                        <div className="relative mb-3">
+                          <div className="absolute -inset-1.5 rounded-full blur opacity-70" style={{ background: 'linear-gradient(to right, #f59e0b, #fef08a)' }}></div>
+                          <img
+                            src={photoUrl}
+                            alt="Agent"
+                            crossOrigin="anonymous"
+                            className="relative w-28 h-28 rounded-full object-cover border-4 shadow-xl"
+                            style={{ borderColor: '#022c22' }}
+                          />
+                          <span className="absolute bottom-0 right-0 p-1 rounded-full border-2 shadow" style={{ backgroundColor: '#047857', color: '#fde047', borderColor: '#022c22' }}>
+                            <CheckCircle2 className="w-4 h-4" />
+                          </span>
+                        </div>
 
-                {templateType === 'square' && (
-                  <div className="relative z-10 flex flex-col items-center text-center justify-center h-full">
-                    <img
-                      src={photoUrl}
-                      alt="Agent"
-                      className="w-24 h-24 rounded-full object-cover border-4 shadow-2xl mb-2"
-                      style={{ borderColor: '#f59e0b' }}
-                    />
-                    <h3 className="text-base font-black text-white">{fullName || 'Nama Agen'}</h3>
-                    <span style={{ backgroundColor: '#065f46', color: '#fde047' }} className="text-xs px-3 py-0.5 rounded-full font-bold mt-1">
-                      {role}
-                    </span>
-                    <span style={{ color: '#fde047' }} className="text-xs font-mono font-bold mt-1">{uniqueCode}</span>
-                    <p style={{ color: '#a7f3d0' }} className="text-xs mt-1">{city} - {branch}</p>
-                  </div>
-                )}
+                        <h2 className="text-xl font-black text-white tracking-wide">{fullName || 'Nama Agen Resmi'}</h2>
+                        <span style={{ backgroundColor: 'rgba(245, 158, 11, 0.2)', borderColor: 'rgba(245, 158, 11, 0.5)', color: '#fde047' }} className="inline-block px-3 py-1 border rounded-full text-xs font-mono font-bold mt-1">
+                          {uniqueCode}
+                        </span>
+                        <p style={{ color: '#a7f3d0' }} className="text-sm font-bold mt-1">{role}</p>
 
-                {templateType === 'banner' && (
-                  <div className="relative z-10 flex items-center gap-4 my-auto">
-                    <img
-                      src={photoUrl}
-                      alt="Agent"
-                      className="w-24 h-24 rounded-2xl object-cover border-2 shadow-xl shrink-0"
-                      style={{ borderColor: '#f59e0b' }}
-                    />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1">
-                        <span style={{ backgroundColor: '#f59e0b', color: '#022c22' }} className="text-[10px] px-2 py-0.5 rounded font-bold">AGEN RESMI</span>
-                        <span style={{ backgroundColor: '#047857', color: '#fde047' }} className="text-[10px] px-2 py-0.5 rounded font-bold">{role}</span>
+                        <div style={{ backgroundColor: 'rgba(6, 95, 70, 0.7)', borderColor: 'rgba(5, 150, 105, 0.6)' }} className="mt-3 border rounded-xl px-3.5 py-2.5 w-full text-left space-y-1.5 text-xs text-emerald-100">
+                          <div className="flex items-center gap-2">
+                            <MapPin style={{ color: '#f59e0b' }} className="w-4 h-4 shrink-0" />
+                            <span>Domisili: <strong style={{ color: '#ffffff' }}>{city || 'Jakarta'}</strong> ({branch})</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Phone style={{ color: '#f59e0b' }} className="w-4 h-4 shrink-0" />
+                            <span>WA: <strong style={{ color: '#ffffff' }}>{phone || '0812xxxxxxx'}</strong></span>
+                          </div>
+                        </div>
                       </div>
-                      <h3 className="text-lg font-black text-white truncate">{fullName || 'Nama Agen Resmi'}</h3>
-                      <p style={{ color: '#fde047' }} className="text-sm font-mono font-bold">{uniqueCode}</p>
-                      <p style={{ color: '#a7f3d0' }} className="text-xs mt-0.5">{city} | {phone} ({branch})</p>
+                    )}
+
+                    {templateType === 'twibbon' && (
+                      <div className="relative z-10 flex flex-col items-center text-center my-auto">
+                        <div className="relative mb-2">
+                          <div className="absolute -inset-1 rounded-full blur-sm opacity-80" style={{ backgroundColor: '#f59e0b' }}></div>
+                          <img
+                            src={photoUrl}
+                            alt="Agent"
+                            className="relative w-24 h-24 rounded-full object-cover border-3 shadow-lg"
+                            style={{ borderColor: '#022c22' }}
+                          />
+                        </div>
+                        <h3 className="text-lg font-black text-white">{fullName || 'Nama Agen'}</h3>
+                        <span style={{ backgroundColor: 'rgba(4, 120, 87, 0.7)', borderColor: 'rgba(16, 185, 129, 0.6)', color: '#fde047' }} className="inline-block px-3 py-0.5 border font-bold text-xs rounded-full mt-1">
+                          {role}
+                        </span>
+                        <p style={{ color: '#fde047' }} className="text-xs font-mono font-bold mt-1">{uniqueCode} | {city}</p>
+                        <div style={{ backgroundColor: 'rgba(2, 44, 34, 0.9)', borderColor: 'rgba(245, 158, 11, 0.5)' }} className="border rounded-xl px-4 py-1.5 mt-2 text-xs text-emerald-100 font-semibold">
+                          ✨ Mitra Resmi UmrahBISA
+                        </div>
+                      </div>
+                    )}
+
+                    {templateType === 'square' && (
+                      <div className="relative z-10 flex flex-col items-center text-center justify-center h-full">
+                        <img
+                          src={photoUrl}
+                          alt="Agent"
+                          className="w-24 h-24 rounded-full object-cover border-4 shadow-2xl mb-2"
+                          style={{ borderColor: '#f59e0b' }}
+                        />
+                        <h3 className="text-base font-black text-white">{fullName || 'Nama Agen'}</h3>
+                        <span style={{ backgroundColor: '#065f46', color: '#fde047' }} className="text-xs px-3 py-0.5 rounded-full font-bold mt-1">
+                          {role}
+                        </span>
+                        <span style={{ color: '#fde047' }} className="text-xs font-mono font-bold mt-1">{uniqueCode}</span>
+                        <p style={{ color: '#a7f3d0' }} className="text-xs mt-1">{city} - {branch}</p>
+                      </div>
+                    )}
+
+                    {templateType === 'banner' && (
+                      <div className="relative z-10 flex items-center gap-4 my-auto">
+                        <img
+                          src={photoUrl}
+                          alt="Agent"
+                          className="w-24 h-24 rounded-2xl object-cover border-2 shadow-xl shrink-0"
+                          style={{ borderColor: '#f59e0b' }}
+                        />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 mb-1">
+                            <span style={{ backgroundColor: '#f59e0b', color: '#022c22' }} className="text-[10px] px-2 py-0.5 rounded font-bold">AGEN RESMI</span>
+                            <span style={{ backgroundColor: '#047857', color: '#fde047' }} className="text-[10px] px-2 py-0.5 rounded font-bold">{role}</span>
+                          </div>
+                          <h3 className="text-lg font-black text-white truncate">{fullName || 'Nama Agen Resmi'}</h3>
+                          <p style={{ color: '#fde047' }} className="text-sm font-mono font-bold">{uniqueCode}</p>
+                          <p style={{ color: '#a7f3d0' }} className="text-xs mt-0.5">{city} | {phone} ({branch})</p>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Bottom Footer Stamp */}
+                    <div style={{ borderColor: 'rgba(245, 158, 11, 0.3)' }} className="relative z-10 pt-2 border-t flex justify-between items-center text-[10px] text-emerald-200 font-semibold">
+                      <span>www.umrahbisa.com</span>
+                      <span style={{ color: '#fde047' }} className="font-bold">#SemuaBISAUmrah</span>
                     </div>
                   </div>
-                )}
 
-                {/* Bottom Footer Stamp */}
-                <div style={{ borderColor: 'rgba(245, 158, 11, 0.3)' }} className="relative z-10 pt-2 border-t flex justify-between items-center text-[10px] text-emerald-200 font-semibold">
-                  <span>www.umrahbisa.com</span>
-                  <span style={{ color: '#fde047' }} className="font-bold">#SemuaBISAUmrah</span>
+                  <p className="text-xs text-slate-400 text-center mt-4">
+                    💡 Tip: Data Anda otomatis masuk ke Database Privat Perusahaan setelah diklik tombol simpan.
+                  </p>
                 </div>
-              </div>
-
-              <p className="text-xs text-slate-400 text-center mt-4">
-                💡 Tip: Data Anda otomatis masuk ke Database Privat Perusahaan setelah diklik tombol simpan.
-              </p>
+              )}
             </div>
-
           </div>
         )}
-
-        {/* TAB 2: DIRECTORY */}
         {activeTab === 'directory' && (
           <div className="space-y-6">
             <div className="flex flex-col sm:flex-row justify-between items-center gap-4 bg-slate-800/80 p-6 rounded-3xl border border-slate-700">
