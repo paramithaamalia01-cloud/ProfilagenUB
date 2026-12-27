@@ -556,12 +556,12 @@ export default function App() {
                 ref={cardRef} 
                 className={`relative overflow-hidden shadow-2xl transition-all ${
                   templateType === 'idcard' 
-                    ? 'w-[380px] h-[600px] rounded-3xl bg-gradient-to-b from-emerald-950 via-emerald-900 to-slate-950 border-4 border-amber-400/80 flex flex-col justify-between p-6 text-white'
+                    ? 'w-[380px] h-[600px] rounded-3xl bg-gradient-to-b from-emerald-800 via-emerald-950 to-slate-950 border-4 border-amber-400 flex flex-col justify-between p-6 text-white shadow-emerald-900/50'
                     : templateType === 'twibbon'
-                    ? 'w-[420px] h-[420px] rounded-3xl bg-gradient-to-tr from-emerald-900 to-teal-800 border-4 border-amber-400 flex flex-col justify-between p-5 text-white'
+                    ? 'w-[420px] h-[420px] rounded-3xl bg-gradient-to-tr from-emerald-800 via-emerald-900 to-emerald-950 border-4 border-amber-400 flex flex-col justify-between p-5 text-white shadow-emerald-900/50'
                     : templateType === 'square'
-                    ? 'w-[400px] h-[400px] rounded-full bg-gradient-to-tr from-emerald-950 to-teal-900 border-8 border-amber-400 flex flex-col items-center justify-center p-6 text-center text-white relative'
-                    : 'w-[500px] h-[300px] rounded-2xl bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-950 border-4 border-amber-400 p-6 flex flex-col justify-between text-white'
+                    ? 'w-[400px] h-[400px] rounded-full bg-gradient-to-tr from-emerald-800 via-emerald-950 to-emerald-950 border-8 border-amber-400 flex flex-col items-center justify-center p-6 text-center text-white relative shadow-emerald-900/50'
+                    : 'w-[500px] h-[300px] rounded-2xl bg-gradient-to-r from-emerald-800 via-emerald-950 to-emerald-950 border-4 border-amber-400 p-6 flex flex-col justify-between text-white shadow-emerald-900/50'
                 }`}
               >
                 {/* Background Islamic Geometric Pattern Watermark */}
@@ -584,11 +584,11 @@ export default function App() {
                     </div>
                   </div>
                   <div className="text-right">
-                    <span className="text-[9px] bg-amber-400 text-emerald-950 px-2.5 py-0.5 rounded-full font-extrabold uppercase shadow">
+                    <span className="text-[10px] bg-amber-400 text-emerald-950 px-2.5 py-0.5 rounded-full font-extrabold uppercase shadow">
                       Akreditasi "A" (2024)
                     </span>
-                    <p className="text-[7px] text-emerald-200 mt-1 leading-tight font-mono">PPIU: 29042200007580001</p>
-                    <p className="text-[7px] text-emerald-200 leading-tight font-mono">PIHK: 29042200007580005</p>
+                    <p className="text-[9px] text-emerald-100 mt-1 leading-tight font-mono font-bold">PPIU: 29042200007580001</p>
+                    <p className="text-[9px] text-emerald-100 leading-tight font-mono font-bold">PIHK: 29042200007580005</p>
                   </div>
                 </div>
 
@@ -607,28 +607,22 @@ export default function App() {
                       </span>
                     </div>
 
-                    <h2 className="text-lg font-black text-white tracking-wide">{fullName || 'Nama Agen Resmi'}</h2>
-                    <span className="inline-block px-3 py-0.5 bg-amber-400/20 border border-amber-400/40 text-amber-300 rounded-full text-[10px] font-mono font-bold mt-1">
+                    <h2 className="text-xl font-black text-white tracking-wide">{fullName || 'Nama Agen Resmi'}</h2>
+                    <span className="inline-block px-3 py-1 bg-amber-400/20 border border-amber-400/50 text-amber-300 rounded-full text-xs font-mono font-bold mt-1">
                       {uniqueCode}
                     </span>
-                    <p className="text-xs text-emerald-300 font-medium mt-1">{role}</p>
+                    <p className="text-sm text-emerald-200 font-bold mt-1">{role}</p>
 
-                    <div className="mt-3 bg-emerald-900/60 border border-emerald-700/50 rounded-xl px-3 py-2 w-full text-left space-y-1 text-[11px] text-emerald-100">
+                    <div className="mt-3 bg-emerald-900/70 border border-emerald-700/60 rounded-xl px-3.5 py-2.5 w-full text-left space-y-1.5 text-xs text-emerald-100">
                       <div className="flex items-center gap-2">
-                        <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <MapPin className="w-4 h-4 text-amber-400 shrink-0" />
                         <span>Domisili: <strong>{city || 'Jakarta'}</strong> ({branch})</span>
                       </div>
                       <div className="flex items-center gap-2">
-                        <Phone className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <Phone className="w-4 h-4 text-amber-400 shrink-0" />
                         <span>WA: <strong>{phone || '0812xxxxxxx'}</strong></span>
                       </div>
                     </div>
-
-                    {tagline && (
-                      <p className="text-[10px] italic text-slate-300 mt-2 line-clamp-2">
-                        "{tagline}"
-                      </p>
-                    )}
                   </div>
                 )}
 
@@ -642,12 +636,12 @@ export default function App() {
                         className="relative w-24 h-24 rounded-full object-cover border-3 border-emerald-950 shadow-lg"
                       />
                     </div>
-                    <h3 className="text-base font-black text-white">{fullName || 'Nama Agen'}</h3>
-                    <span className="inline-block px-2.5 py-0.5 bg-emerald-600/60 border border-emerald-500/50 text-amber-300 font-bold text-[10px] rounded-full mt-1">
+                    <h3 className="text-lg font-black text-white">{fullName || 'Nama Agen'}</h3>
+                    <span className="inline-block px-3 py-0.5 bg-emerald-600/70 border border-emerald-500/60 text-amber-300 font-bold text-xs rounded-full mt-1">
                       {role}
                     </span>
-                    <p className="text-[11px] text-amber-300 font-semibold mt-1">{uniqueCode} | {city}</p>
-                    <div className="bg-emerald-950/80 border border-amber-400/50 rounded-xl px-4 py-1.5 mt-2 text-[10px] text-emerald-200">
+                    <p className="text-xs text-amber-300 font-mono font-bold mt-1">{uniqueCode} | {city}</p>
+                    <div className="bg-emerald-950/90 border border-amber-400/50 rounded-xl px-4 py-1.5 mt-2 text-xs text-emerald-100 font-semibold">
                       ✨ Mitra Resmi UmrahBISA
                     </div>
                   </div>
@@ -660,12 +654,12 @@ export default function App() {
                       alt="Agent"
                       className="w-24 h-24 rounded-full object-cover border-4 border-amber-400 shadow-2xl mb-2"
                     />
-                    <h3 className="text-sm font-black text-white">{fullName || 'Nama Agen'}</h3>
-                    <span className="text-[10px] bg-emerald-800 text-amber-300 px-2 py-0.5 rounded-full font-bold mt-1">
+                    <h3 className="text-base font-black text-white">{fullName || 'Nama Agen'}</h3>
+                    <span className="text-xs bg-emerald-800 text-amber-300 px-3 py-0.5 rounded-full font-bold mt-1">
                       {role}
                     </span>
-                    <span className="text-[10px] text-amber-300 font-bold mt-0.5">{uniqueCode}</span>
-                    <p className="text-[9px] text-emerald-200 mt-1">{city} - {branch}</p>
+                    <span className="text-xs text-amber-300 font-mono font-bold mt-1">{uniqueCode}</span>
+                    <p className="text-xs text-emerald-200 mt-1">{city} - {branch}</p>
                   </div>
                 )}
 
@@ -677,19 +671,19 @@ export default function App() {
                       className="w-24 h-24 rounded-2xl object-cover border-2 border-amber-400 shadow-xl shrink-0"
                     />
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[9px] bg-amber-400 text-emerald-950 px-2 py-0.5 rounded font-bold">AGEN RESMI</span>
-                        <span className="text-[9px] bg-emerald-700 text-amber-300 px-2 py-0.5 rounded font-bold">{role}</span>
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className="text-[10px] bg-amber-400 text-emerald-950 px-2 py-0.5 rounded font-bold">AGEN RESMI</span>
+                        <span className="text-[10px] bg-emerald-700 text-amber-300 px-2 py-0.5 rounded font-bold">{role}</span>
                       </div>
-                      <h3 className="text-base font-black text-white truncate mt-1">{fullName || 'Nama Agen Resmi'}</h3>
-                      <p className="text-xs text-amber-300 font-mono font-semibold">{uniqueCode}</p>
-                      <p className="text-[10px] text-emerald-200 mt-0.5">{city} | {phone}</p>
+                      <h3 className="text-lg font-black text-white truncate">{fullName || 'Nama Agen Resmi'}</h3>
+                      <p className="text-sm text-amber-300 font-mono font-bold">{uniqueCode}</p>
+                      <p className="text-xs text-emerald-200 mt-0.5">{city} | {phone} ({branch})</p>
                     </div>
                   </div>
                 )}
 
                 {/* Bottom Footer Stamp */}
-                <div className="relative z-10 pt-2 border-t border-amber-400/30 flex justify-between items-center text-[9px] text-emerald-200">
+                <div className="relative z-10 pt-2 border-t border-amber-400/30 flex justify-between items-center text-[10px] text-emerald-200 font-semibold">
                   <span>www.umrahbisa.com</span>
                   <span className="font-bold text-amber-300">#SemuaBISAUmrah</span>
                 </div>
