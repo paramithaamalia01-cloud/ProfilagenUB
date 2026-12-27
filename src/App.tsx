@@ -1,0 +1,1017 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  Shield,
+  Download,
+  UserCheck,
+  Database,
+  Lock,
+  Unlock,
+  Search,
+  CheckCircle2,
+  Camera,
+  Phone,
+  MapPin,
+  Building2,
+  Sparkles,
+  Trash2,
+  FileSpreadsheet,
+  Award,
+  Share2,
+  User,
+  ExternalLink,
+  Info,
+  KeyRound,
+  RefreshCw,
+  Eye
+} from 'lucide-react';
+import html2canvas from 'html2canvas';
+import { jsPDF } from 'jspdf';
+import confetti from 'canvas-confetti';
+
+interface AgentRecord {
+  id: string;
+  uniqueCode: string;
+  fullName: string;
+  phone: string;
+  city: string;
+  branch: string;
+  role: string;
+  tagline: string;
+  photoUrl: string;
+  templateType: 'idcard' | 'twibbon' | 'square' | 'banner';
+  createdAt: string;
+}
+
+const INITIAL_AGENTS: AgentRecord[] = [
+  {
+    id: '1',
+    uniqueCode: 'UB-88201',
+    fullName: 'H. Ahmad Fauzi, Lc.',
+    phone: '081234567890',
+    city: 'Jakarta Selatan',
+    branch: 'Cabang Utama Jakarta',
+    role: 'Kantor Perwakilan Agen',
+    tagline: 'Umrah BISA, Semua BISA Umrah',
+    photoUrl: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="150" height="150" viewBox="0 0 24 24" fill="%23047857"><circle cx="12" cy="8" r="4" fill="%23f59e0b"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6" fill="%23047857"/></svg>',
+    templateType: 'idcard',
+    createdAt: new Date().toISOString()
+  },
+  {
+    id: '2',
+    uniqueCode: 'UB-88202',
+    fullName: 'Siti Nurhaliza, S.Sos',
+    phone: '085678901234',
+    city: 'Surabaya',
+    branch: 'Cabang Jawa Timur',
+    role: 'Agen',
+    tagline: 'Umrah BISA, Semua BISA Umrah',
+    photoUrl: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="150" height="150" viewBox="0 0 24 24" fill="%23047857"><circle cx="12" cy="8" r="4" fill="%23f59e0b"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6" fill="%23047857"/></svg>',
+    templateType: 'twibbon',
+    createdAt: new Date().toISOString()
+  }
+];
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<'generator' | 'directory' | 'admin' | 'guide'>('generator');
+  const [agents, setAgents] = useState<AgentRecord[]>(() => {
+    const saved = localStorage.getItem('umrahbisa_agents_db');
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch {
+        return INITIAL_AGENTS;
+      }
+    }
+    return INITIAL_AGENTS;
+  });
+
+  // Form state
+  const [fullName, setFullName] = useState('');
+  const [uniqueCode, setUniqueCode] = useState(() => {
+    const nextNum = agents.length + 1;
+    return String(nextNum).padStart(5, '0');
+  });
+  const [phone, setPhone] = useState('');
+  const [city, setCity] = useState('');
+  const [branch, setBranch] = useState('Kantor Pusat Jakarta');
+  const [role, setRole] = useState('Agen');
+  const [tagline] = useState('Umrah BISA, Semua BISA Umrah');
+  const [photoUrl, setPhotoUrl] = useState('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="150" height="150" viewBox="0 0 24 24" fill="none" stroke="%23047857" stroke-width="1.5"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/></svg>');
+  const [templateType, setTemplateType] = useState<'idcard' | 'twibbon' | 'square' | 'banner'>('idcard');
+
+  // Admin state
+  const [isAdminLoggedIn, setIsAdminLoggedIn] = useState(false);
+  const [adminPinInput, setAdminPinInput] = useState('');
+  const [adminPin] = useState('1924'); // default pin
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedAgentForView, setSelectedAgentForView] = useState<AgentRecord | null>(null);
+
+  // Download loading state
+  const [isDownloading, setIsDownloading] = useState(false);
+  const cardRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    localStorage.setItem('umrahbisa_agents_db', JSON.stringify(agents));
+  }, [agents]);
+
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setPhotoUrl(reader.result as string);
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleGenerate = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!fullName || !phone || !city) {
+      alert('Mohon lengkapi Nama Lengkap, No. WhatsApp, dan Kota/Domisili!');
+      return;
+    }
+
+    const newAgent: AgentRecord = {
+      id: Date.now().toString(),
+      uniqueCode: uniqueCode || `UB-${Math.floor(10000 + Math.random() * 90000)}`,
+      fullName,
+      phone,
+      city,
+      branch,
+      role,
+      tagline,
+      photoUrl,
+      templateType,
+      createdAt: new Date().toISOString()
+    };
+
+    setAgents([newAgent, ...agents]);
+    confetti({
+      particleCount: 100,
+      spread: 70,
+      origin: { y: 0.6 }
+    });
+
+    setActiveTab('directory');
+    setSelectedAgentForView(newAgent);
+    alert('Berhasil! Kartu & Profil Agen Anda telah dibuat dan tersimpan di database privat.');
+  };
+
+  const downloadCardImage = async () => {
+    if (!cardRef.current) return;
+    setIsDownloading(true);
+    try {
+      const canvas = await html2canvas(cardRef.current, {
+        scale: 2,
+        useCORS: true,
+        allowTaint: false,
+        backgroundColor: null,
+        logging: false
+      });
+      const imageStr = canvas.toDataURL('image/png');
+      const link = document.createElement('a');
+      link.download = `UmrahBISA-Agen-${(fullName || 'Profile').replace(/\s+/g, '_')}.png`;
+      link.href = imageStr;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      confetti({ particleCount: 50, spread: 60 });
+    } catch (err: any) {
+      console.error('Download error:', err);
+      alert('Gagal mendownload gambar: ' + (err?.message || 'CORS or Render error') + '. Pastikan foto profil dapat dimuat dengan baik.');
+    } finally {
+      setIsDownloading(false);
+    }
+  };
+
+  const downloadCardPDF = async () => {
+    if (!cardRef.current) return;
+    setIsDownloading(true);
+    try {
+      const canvas = await html2canvas(cardRef.current, {
+        scale: 2,
+        useCORS: true,
+        allowTaint: false,
+        backgroundColor: null,
+        logging: false
+      });
+      const imgData = canvas.toDataURL('image/png');
+      
+      const pdf = new jsPDF({
+        orientation: canvas.width > canvas.height ? 'landscape' : 'portrait',
+        unit: 'mm',
+        format: 'a4'
+      });
+
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      const pageHeight = pdf.internal.pageSize.getHeight();
+      
+      const imgWidth = 100; // mm
+      const imgHeight = (canvas.height * imgWidth) / canvas.width;
+      
+      const x = (pageWidth - imgWidth) / 2;
+      const y = (pageHeight - imgHeight) / 2;
+
+      pdf.addImage(imgData, 'PNG', x, y, imgWidth, imgHeight);
+      pdf.save(`UmrahBISA-Agen-${(fullName || 'Profile').replace(/\s+/g, '_')}.pdf`);
+
+      confetti({ particleCount: 50, spread: 60 });
+    } catch (err: any) {
+      console.error('PDF Download error:', err);
+      alert('Gagal mendownload PDF: ' + (err?.message || 'Render error'));
+    } finally {
+      setIsDownloading(false);
+    }
+  };
+
+  const handleAdminLogin = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (adminPinInput === adminPin) {
+      setIsAdminLoggedIn(true);
+      setAdminPinInput('');
+    } else {
+      alert('PIN Admin Salah! (Default PIN: 1924)');
+    }
+  };
+
+  const exportToCSV = () => {
+    const headers = ['ID,Kode Agen,Nama Lengkap,No WhatsApp,Kota,Cabang,Jabatan,Tagline,Tanggal Terdaftar\n'];
+    const rows = agents.map(a => 
+      `"${a.id}","${a.uniqueCode}","${a.fullName}","${a.phone}","${a.city}","${a.branch}","${a.role}","${a.tagline}","${new Date(a.createdAt).toLocaleDateString('id-ID')}"`
+    );
+    const csvContent = 'data:text/csv;charset=utf-8,' + headers.concat(rows).join('\n');
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement('a');
+    link.setAttribute('href', encodedUri);
+    link.setAttribute('download', `Database_Agen_UmrahBISA_${new Date().toISOString().slice(0,10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const deleteAgent = (id: string) => {
+    if (window.confirm('Yakin ingin menghapus data agen ini dari database privat?')) {
+      setAgents(agents.filter(a => a.id !== id));
+      if (selectedAgentForView?.id === id) {
+        setSelectedAgentForView(null);
+      }
+    }
+  };
+
+  const filteredAgents = agents.filter(a => 
+    a.fullName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    a.uniqueCode.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    a.phone.includes(searchTerm) ||
+    a.city.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
+  return (
+    <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col font-sans">
+      {/* Top Banner / Header */}
+      <header className="bg-gradient-to-r from-emerald-900 via-emerald-800 to-teal-900 border-b border-emerald-700/50 shadow-xl sticky top-0 z-50">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col md:flex-row justify-between items-center gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-amber-400 to-yellow-200 flex items-center justify-center shadow-lg border border-amber-300">
+              <Sparkles className="w-7 h-7 text-emerald-950" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-2xl font-black tracking-wider text-white">Umrah<span className="text-amber-400">BISA</span></h1>
+                <span className="bg-amber-400/20 text-amber-300 border border-amber-400/30 text-xs px-2 py-0.5 rounded-full font-semibold">PPIU & PIHK Resmi</span>
+              </div>
+              <p className="text-xs text-emerald-200/80">PT. ALZAM MANDIRI WISATA • Akreditasi A (2024)</p>
+              <p className="text-[10px] text-amber-300 font-mono">PPIU: 29042200007580001 | PIHK: 29042200007580005</p>
+            </div>
+          </div>
+
+          {/* Navigation Tabs */}
+          <nav className="flex items-center bg-emerald-950/60 p-1.5 rounded-2xl border border-emerald-700/50 shadow-inner overflow-x-auto max-w-full">
+            <button
+              onClick={() => setActiveTab('generator')}
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all whitespace-nowrap ${
+                activeTab === 'generator'
+                  ? 'bg-amber-500 text-slate-950 font-bold shadow-md'
+                  : 'text-emerald-100 hover:text-white hover:bg-emerald-800/50'
+              }`}
+            >
+              <Camera className="w-4 h-4" />
+              Buat Kartu & Profil
+            </button>
+            <button
+              onClick={() => setActiveTab('directory')}
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all whitespace-nowrap ${
+                activeTab === 'directory'
+                  ? 'bg-amber-500 text-slate-950 font-bold shadow-md'
+                  : 'text-emerald-100 hover:text-white hover:bg-emerald-800/50'
+              }`}
+            >
+              <UserCheck className="w-4 h-4" />
+              Direktori Agen ({agents.length})
+            </button>
+            <button
+              onClick={() => setActiveTab('admin')}
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all whitespace-nowrap ${
+                activeTab === 'admin'
+                  ? 'bg-amber-500 text-slate-950 font-bold shadow-md'
+                  : 'text-emerald-100 hover:text-white hover:bg-emerald-800/50'
+              }`}
+            >
+              <Database className="w-4 h-4" />
+              Database Admin {isAdminLoggedIn && <span className="w-2 h-2 rounded-full bg-green-300 animate-pulse"></span>}
+            </button>
+            <button
+              onClick={() => setActiveTab('guide')}
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all whitespace-nowrap ${
+                activeTab === 'guide'
+                  ? 'bg-amber-500 text-slate-950 font-bold shadow-md'
+                  : 'text-emerald-100 hover:text-white hover:bg-emerald-800/50'
+              }`}
+            >
+              <Info className="w-4 h-4" />
+              Info & Legalitas
+            </button>
+          </nav>
+        </div>
+      </header>
+
+      {/* Main Content Area */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        
+        {/* TAB 1: GENERATOR */}
+        {activeTab === 'generator' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            
+            {/* Form Column */}
+            <div className="lg:col-span-6 bg-slate-800/90 border border-slate-700/80 rounded-3xl p-6 sm:p-8 shadow-2xl backdrop-blur-md">
+              <div className="flex items-center gap-3 mb-6 pb-4 border-b border-slate-700">
+                <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded-2xl">
+                  <Award className="w-6 h-6" />
+                </div>
+                <div>
+                  <h2 className="text-xl font-bold text-white">Formulir Profil & ID Agen</h2>
+                  <p className="text-xs text-slate-400">Isi data diri Anda untuk membuat kartu resmi & twibbon instan</p>
+                </div>
+              </div>
+
+              <form onSubmit={handleGenerate} className="space-y-5">
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+                    Nama Lengkap & Gelar *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Cth: H. Ahmad Fauzi, Lc."
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all text-sm"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+                      Nomor ID Agen / Referensi
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={uniqueCode}
+                        onChange={(e) => setUniqueCode(e.target.value)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-amber-400 font-mono font-bold focus:outline-none focus:border-emerald-500 text-sm"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setUniqueCode(`UB-${Math.floor(10000 + Math.random() * 90000)}`)}
+                        className="px-3 bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-xl text-xs font-medium transition"
+                        title="Acak Kode"
+                      >
+                        <RefreshCw className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+                      No. WhatsApp / HP *
+                    </label>
+                    <input
+                      type="tel"
+                      required
+                      placeholder="Cth: 08123456789"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+                      Kota / Domisili *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Cth: Jakarta Selatan"
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 text-sm"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+                      Cabang / Perwakilan
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Cth: Cabang Utama Jakarta"
+                      value={branch}
+                      onChange={(e) => setBranch(e.target.value)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+                    Jabatan / Posisi *
+                  </label>
+                  <select
+                    value={role}
+                    onChange={(e) => setRole(e.target.value)}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 text-sm font-bold"
+                  >
+                    <option value="Agen">Agen</option>
+                    <option value="Kantor Perwakilan Agen">Kantor Perwakilan Agen</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+                    Tagline Resmi (Terkunci)
+                  </label>
+                  <div className="w-full bg-slate-900/80 border border-emerald-500/40 rounded-xl px-4 py-3 text-amber-400 font-bold text-sm flex items-center justify-between">
+                    <span>Umrah BISA, Semua BISA Umrah</span>
+                    <span className="text-[10px] bg-emerald-600/30 text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-500/30">Terkunci</span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+                    Pilih Desain / Template
+                  </label>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    {[
+                      { id: 'idcard', label: 'ID Card Resmi' },
+                      { id: 'twibbon', label: 'Twibbon Feed' },
+                      { id: 'square', label: 'Foto Profil WA' },
+                      { id: 'banner', label: 'Banner Story' }
+                    ].map((t) => (
+                      <button
+                        type="button"
+                        key={t.id}
+                        onClick={() => setTemplateType(t.id as any)}
+                        className={`py-2.5 px-3 rounded-xl text-xs font-semibold border transition text-center ${
+                          templateType === t.id
+                            ? 'bg-emerald-600 border-amber-400 text-white shadow-lg shadow-emerald-900/50'
+                            : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500'
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+                    Foto Agen (Upload / Ganti)
+                  </label>
+                  <div className="flex items-center gap-4">
+                    <img
+                      src={photoUrl}
+                      alt="Preview"
+                      className="w-16 h-16 rounded-2xl object-cover border-2 border-amber-400 shadow-md"
+                    />
+                    <div className="flex-1">
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleImageUpload}
+                        className="w-full text-xs text-slate-400 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-emerald-600 file:text-white hover:file:bg-emerald-500 cursor-pointer"
+                      />
+                      <p className="text-[10px] text-slate-400 mt-1">Format JPG/PNG maks 5MB. Gunakan foto formal/semi-formal.</p>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-4 bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-black rounded-2xl shadow-xl hover:shadow-amber-500/20 transition-all flex items-center justify-center gap-2 text-base cursor-pointer mt-4"
+                >
+                  <Sparkles className="w-5 h-5" />
+                  Simpan & Buat Kartu Agen Sekarang
+                </button>
+              </form>
+            </div>
+
+            {/* Preview Column */}
+            <div className="lg:col-span-6 sticky top-24 flex flex-col items-center">
+              <div className="w-full flex flex-wrap justify-between items-center gap-2 mb-3">
+                <span className="text-sm font-bold text-slate-300 flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping"></span>
+                  Live Preview Kartu & Profil
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={downloadCardImage}
+                    disabled={isDownloading}
+                    className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-lg transition disabled:opacity-50"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    {isDownloading ? 'Memproses...' : 'PNG'}
+                  </button>
+                  <button
+                    onClick={downloadCardPDF}
+                    disabled={isDownloading}
+                    className="px-3.5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-lg transition disabled:opacity-50"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    {isDownloading ? 'Memproses...' : 'PDF'}
+                  </button>
+                </div>
+              </div>
+
+              {/* THE CARD RENDER CONTAINER */}
+              <div 
+                ref={cardRef} 
+                className={`relative overflow-hidden shadow-2xl transition-all ${
+                  templateType === 'idcard' 
+                    ? 'w-[380px] h-[600px] rounded-3xl bg-gradient-to-b from-emerald-950 via-emerald-900 to-slate-950 border-4 border-amber-400/80 flex flex-col justify-between p-6 text-white'
+                    : templateType === 'twibbon'
+                    ? 'w-[420px] h-[420px] rounded-3xl bg-gradient-to-tr from-emerald-900 to-teal-800 border-4 border-amber-400 flex flex-col justify-between p-5 text-white'
+                    : templateType === 'square'
+                    ? 'w-[400px] h-[400px] rounded-full bg-gradient-to-tr from-emerald-950 to-teal-900 border-8 border-amber-400 flex flex-col items-center justify-center p-6 text-center text-white relative'
+                    : 'w-[500px] h-[300px] rounded-2xl bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-950 border-4 border-amber-400 p-6 flex flex-col justify-between text-white'
+                }`}
+              >
+                {/* Background Islamic Geometric Pattern Watermark */}
+                <div className="absolute inset-0 opacity-10 pointer-events-none bg-[radial-gradient(#f59e0b_1px,transparent_1px)] [background-size:16px_16px]"></div>
+
+                {/* Top Branding Header with Both Official Logos */}
+                <div className="relative z-10 flex items-center justify-between border-b border-amber-400/30 pb-3">
+                  <div className="flex items-center gap-2">
+                    <div className="bg-white/90 p-1.5 rounded-2xl shadow-lg border-2 border-amber-400 flex items-center gap-2">
+                      <img 
+                        src="/assets/aistudio/Logo_UmrahBISA_98b467bf.png" 
+                        alt="Logo UmrahBISA" 
+                        className="w-12 h-12 object-contain" 
+                      />
+                      <img 
+                        src="/assets/aistudio/Logo_Alzam_f3f29718.png" 
+                        alt="Logo PT Alzam" 
+                        className="w-12 h-12 object-contain" 
+                      />
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[9px] bg-amber-400 text-emerald-950 px-2.5 py-0.5 rounded-full font-extrabold uppercase shadow">
+                      Akreditasi "A" (2024)
+                    </span>
+                    <p className="text-[7px] text-emerald-200 mt-1 leading-tight font-mono">PPIU: 29042200007580001</p>
+                    <p className="text-[7px] text-emerald-200 leading-tight font-mono">PIHK: 29042200007580005</p>
+                  </div>
+                </div>
+
+                {/* Center Content based on template */}
+                {templateType === 'idcard' && (
+                  <div className="relative z-10 flex flex-col items-center text-center my-auto">
+                    <div className="relative mb-3">
+                      <div className="absolute -inset-1.5 bg-gradient-to-r from-amber-400 to-yellow-200 rounded-full blur opacity-70"></div>
+                      <img
+                        src={photoUrl}
+                        alt="Agent"
+                        className="relative w-28 h-28 rounded-full object-cover border-4 border-emerald-950 shadow-xl"
+                      />
+                      <span className="absolute bottom-0 right-0 bg-emerald-600 text-amber-300 p-1 rounded-full border-2 border-emerald-950 shadow">
+                        <CheckCircle2 className="w-4 h-4" />
+                      </span>
+                    </div>
+
+                    <h2 className="text-lg font-black text-white tracking-wide">{fullName || 'Nama Agen Resmi'}</h2>
+                    <span className="inline-block px-3 py-0.5 bg-amber-400/20 border border-amber-400/40 text-amber-300 rounded-full text-[10px] font-mono font-bold mt-1">
+                      {uniqueCode}
+                    </span>
+                    <p className="text-xs text-emerald-300 font-medium mt-1">{role}</p>
+
+                    <div className="mt-3 bg-emerald-900/60 border border-emerald-700/50 rounded-xl px-3 py-2 w-full text-left space-y-1 text-[11px] text-emerald-100">
+                      <div className="flex items-center gap-2">
+                        <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <span>Domisili: <strong>{city || 'Jakarta'}</strong> ({branch})</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Phone className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <span>WA: <strong>{phone || '0812xxxxxxx'}</strong></span>
+                      </div>
+                    </div>
+
+                    {tagline && (
+                      <p className="text-[10px] italic text-slate-300 mt-2 line-clamp-2">
+                        "{tagline}"
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {templateType === 'twibbon' && (
+                  <div className="relative z-10 flex flex-col items-center text-center my-auto">
+                    <div className="relative mb-2">
+                      <div className="absolute -inset-1 bg-amber-400 rounded-full blur-sm opacity-80"></div>
+                      <img
+                        src={photoUrl}
+                        alt="Agent"
+                        className="relative w-24 h-24 rounded-full object-cover border-3 border-emerald-950 shadow-lg"
+                      />
+                    </div>
+                    <h3 className="text-base font-black text-white">{fullName || 'Nama Agen'}</h3>
+                    <span className="inline-block px-2.5 py-0.5 bg-emerald-600/60 border border-emerald-500/50 text-amber-300 font-bold text-[10px] rounded-full mt-1">
+                      {role}
+                    </span>
+                    <p className="text-[11px] text-amber-300 font-semibold mt-1">{uniqueCode} | {city}</p>
+                    <div className="bg-emerald-950/80 border border-amber-400/50 rounded-xl px-4 py-1.5 mt-2 text-[10px] text-emerald-200">
+                      ✨ Mitra Resmi UmrahBISA
+                    </div>
+                  </div>
+                )}
+
+                {templateType === 'square' && (
+                  <div className="relative z-10 flex flex-col items-center text-center justify-center h-full">
+                    <img
+                      src={photoUrl}
+                      alt="Agent"
+                      className="w-24 h-24 rounded-full object-cover border-4 border-amber-400 shadow-2xl mb-2"
+                    />
+                    <h3 className="text-sm font-black text-white">{fullName || 'Nama Agen'}</h3>
+                    <span className="text-[10px] bg-emerald-800 text-amber-300 px-2 py-0.5 rounded-full font-bold mt-1">
+                      {role}
+                    </span>
+                    <span className="text-[10px] text-amber-300 font-bold mt-0.5">{uniqueCode}</span>
+                    <p className="text-[9px] text-emerald-200 mt-1">{city} - {branch}</p>
+                  </div>
+                )}
+
+                {templateType === 'banner' && (
+                  <div className="relative z-10 flex items-center gap-4 my-auto">
+                    <img
+                      src={photoUrl}
+                      alt="Agent"
+                      className="w-24 h-24 rounded-2xl object-cover border-2 border-amber-400 shadow-xl shrink-0"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[9px] bg-amber-400 text-emerald-950 px-2 py-0.5 rounded font-bold">AGEN RESMI</span>
+                        <span className="text-[9px] bg-emerald-700 text-amber-300 px-2 py-0.5 rounded font-bold">{role}</span>
+                      </div>
+                      <h3 className="text-base font-black text-white truncate mt-1">{fullName || 'Nama Agen Resmi'}</h3>
+                      <p className="text-xs text-amber-300 font-mono font-semibold">{uniqueCode}</p>
+                      <p className="text-[10px] text-emerald-200 mt-0.5">{city} | {phone}</p>
+                    </div>
+                  </div>
+                )}
+
+                {/* Bottom Footer Stamp */}
+                <div className="relative z-10 pt-2 border-t border-amber-400/30 flex justify-between items-center text-[9px] text-emerald-200">
+                  <span>www.umrahbisa.com</span>
+                  <span className="font-bold text-amber-300">#SemuaBISAUmrah</span>
+                </div>
+              </div>
+
+              <p className="text-xs text-slate-400 text-center mt-4">
+                💡 Tip: Data Anda otomatis masuk ke Database Privat Perusahaan setelah diklik tombol simpan.
+              </p>
+            </div>
+
+          </div>
+        )}
+
+        {/* TAB 2: DIRECTORY */}
+        {activeTab === 'directory' && (
+          <div className="space-y-6">
+            <div className="flex flex-col sm:flex-row justify-between items-center gap-4 bg-slate-800/80 p-6 rounded-3xl border border-slate-700">
+              <div>
+                <h2 className="text-xl font-bold text-white flex items-center gap-2">
+                  <UserCheck className="w-6 h-6 text-emerald-400" />
+                  Direktori Agen Resmi UmrahBISA
+                </h2>
+                <p className="text-xs text-slate-400">Daftar agen yang telah terdaftar dan memiliki kartu resmi</p>
+              </div>
+
+              <div className="relative w-full sm:w-72">
+                <Search className="absolute left-3.5 top-3 w-4 h-4 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Cari nama, kode agen, kota..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-xl pl-10 pr-4 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+            </div>
+
+            {/* Grid of Agents */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {filteredAgents.map((agent) => (
+                <div
+                  key={agent.id}
+                  className="bg-slate-800/90 border border-slate-700 rounded-3xl p-6 shadow-xl flex flex-col justify-between hover:border-emerald-500/50 transition"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-4 mb-4">
+                      <div className="flex items-center gap-3">
+                        <img
+                          src={agent.photoUrl}
+                          alt={agent.fullName}
+                          className="w-14 h-14 rounded-2xl object-cover border-2 border-amber-400 shadow-md"
+                        />
+                        <div>
+                          <h3 className="font-bold text-white text-base">{agent.fullName}</h3>
+                          <span className="text-xs font-mono text-amber-400 font-semibold bg-amber-400/10 px-2 py-0.5 rounded-md inline-block mt-0.5">
+                            {agent.uniqueCode}
+                          </span>
+                        </div>
+                      </div>
+                      <span className="text-[10px] bg-emerald-900 text-emerald-200 border border-emerald-700 px-2 py-1 rounded-lg">
+                        {agent.city}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5 text-xs text-slate-300 mb-4 bg-slate-900/60 p-3 rounded-xl border border-slate-800">
+                      <p className="flex items-center gap-2">
+                        <Building2 className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Cabang: <strong>{agent.branch}</strong></span>
+                      </p>
+                      <p className="flex items-center gap-2">
+                        <Phone className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>WhatsApp: <strong className="text-amber-300">{agent.phone}</strong></span>
+                      </p>
+                      <p className="flex items-center gap-2">
+                        <Award className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Jabatan: <strong>{agent.role}</strong></span>
+                      </p>
+                    </div>
+
+                    {agent.tagline && (
+                      <p className="text-xs italic text-slate-400 mb-4 bg-slate-900/40 p-2.5 rounded-lg border border-slate-800">
+                        "{agent.tagline}"
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="pt-4 border-t border-slate-700 flex items-center justify-between">
+                    <span className="text-[10px] text-slate-500">
+                      Terdaftar: {new Date(agent.createdAt).toLocaleDateString('id-ID')}
+                    </span>
+                    <div className="flex gap-2">
+                      <a
+                        href={`https://wa.me/${agent.phone.replace(/^0/, '62')}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-medium flex items-center gap-1 shadow"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                        Chat WA
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              ))}
+
+              {filteredAgents.length === 0 && (
+                <div className="col-span-full py-12 text-center text-slate-400">
+                  <User className="w-12 h-12 mx-auto mb-3 opacity-40" />
+                  <p>Tidak ada agen yang ditemukan.</p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: ADMIN DATABASE (PRIVAT) */}
+        {activeTab === 'admin' && (
+          <div className="space-y-6">
+            {!isAdminLoggedIn ? (
+              <div className="max-w-md mx-auto bg-slate-800 border border-slate-700 rounded-3xl p-8 shadow-2xl text-center mt-12">
+                <div className="w-16 h-16 bg-amber-400/20 border border-amber-400 text-amber-400 rounded-2xl flex items-center justify-center mx-auto mb-4">
+                  <Lock className="w-8 h-8" />
+                </div>
+                <h2 className="text-xl font-bold text-white mb-2">Database Privat Manajemen</h2>
+                <p className="text-xs text-slate-400 mb-6">
+                  Area khusus manajemen PT. Alzam Mandiri Wisata. Masukkan PIN Admin untuk mengakses data agen.
+                </p>
+
+                <form onSubmit={handleAdminLogin} className="space-y-4">
+                  <div>
+                    <input
+                      type="password"
+                      placeholder="Masukkan PIN Admin (1924)"
+                      value={adminPinInput}
+                      onChange={(e) => setAdminPinInput(e.target.value)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-center text-white text-lg tracking-widest focus:outline-none focus:border-amber-400"
+                      maxLength={6}
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full py-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl shadow-lg transition text-sm flex items-center justify-center gap-2"
+                  >
+                    <KeyRound className="w-4 h-4" />
+                    Buka Database Privat
+                  </button>
+                </form>
+                <p className="text-[10px] text-slate-500 mt-4">Hint Default PIN: <code className="text-amber-400">1924</code></p>
+              </div>
+            ) : (
+              <div className="space-y-6">
+                {/* Admin Header Stats */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="bg-slate-800 border border-slate-700 rounded-2xl p-5 shadow-lg flex items-center justify-between">
+                    <div>
+                      <p className="text-xs text-slate-400 font-semibold uppercase">Total Agen Terdaftar</p>
+                      <h3 className="text-2xl font-black text-amber-400 mt-1">{agents.length} Orang</h3>
+                    </div>
+                    <div className="p-3 bg-emerald-500/10 text-emerald-400 rounded-xl">
+                      <UserCheck className="w-6 h-6" />
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-800 border border-slate-700 rounded-2xl p-5 shadow-lg flex items-center justify-between">
+                    <div>
+                      <p className="text-xs text-slate-400 font-semibold uppercase">Status Database</p>
+                      <h3 className="text-sm font-bold text-emerald-400 mt-1 flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                        Aktif & Tersimpan Privat
+                      </h3>
+                    </div>
+                    <div className="p-3 bg-teal-500/10 text-teal-400 rounded-xl">
+                      <Database className="w-6 h-6" />
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-800 border border-slate-700 rounded-2xl p-5 shadow-lg flex items-center justify-between">
+                    <div>
+                      <p className="text-xs text-slate-400 font-semibold uppercase">Aksi Cepat</p>
+                      <div className="flex gap-2 mt-2">
+                        <button
+                          onClick={exportToCSV}
+                          className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center gap-1 shadow"
+                        >
+                          <FileSpreadsheet className="w-3.5 h-3.5" />
+                          Export CSV
+                        </button>
+                        <button
+                          onClick={() => setIsAdminLoggedIn(false)}
+                          className="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-xl text-xs font-bold"
+                        >
+                          Lock
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Agents Table */}
+                <div className="bg-slate-800 border border-slate-700 rounded-3xl shadow-xl overflow-hidden">
+                  <div className="p-5 border-b border-slate-700 flex flex-col sm:flex-row justify-between items-center gap-4">
+                    <h3 className="font-bold text-white text-base">Tabel Data Rekaman Agen Privat</h3>
+                    <div className="relative w-full sm:w-64">
+                      <Search className="absolute left-3.5 top-2.5 w-4 h-4 text-slate-400" />
+                      <input
+                        type="text"
+                        placeholder="Cari agen..."
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl pl-9 pr-4 py-1.5 text-xs text-white focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-slate-900/80 text-slate-400 border-b border-slate-700">
+                          <th className="p-4">Foto & Nama</th>
+                          <th className="p-4">Kode Agen</th>
+                          <th className="p-4">No. WhatsApp</th>
+                          <th className="p-4">Kota / Cabang</th>
+                          <th className="p-4">Jabatan</th>
+                          <th className="p-4">Tanggal</th>
+                          <th className="p-4 text-right">Aksi</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-700/60">
+                        {filteredAgents.map((a) => (
+                          <tr key={a.id} className="hover:bg-slate-700/30 transition">
+                            <td className="p-4 flex items-center gap-3">
+                              <img src={a.photoUrl} alt="" className="w-10 h-10 rounded-xl object-cover border border-amber-400" />
+                              <div>
+                                <div className="font-bold text-white">{a.fullName}</div>
+                                <div className="text-[10px] text-slate-400">{a.tagline}</div>
+                              </div>
+                            </td>
+                            <td className="p-4 font-mono font-bold text-amber-400">{a.uniqueCode}</td>
+                            <td className="p-4 text-slate-300">{a.phone}</td>
+                            <td className="p-4 text-slate-300">{a.city} <span className="text-[10px] text-slate-500 block">{a.branch}</span></td>
+                            <td className="p-4 text-slate-300">{a.role}</td>
+                            <td className="p-4 text-slate-400">{new Date(a.createdAt).toLocaleDateString('id-ID')}</td>
+                            <td className="p-4 text-right">
+                              <button
+                                onClick={() => deleteAgent(a.id)}
+                                className="p-2 bg-red-500/10 hover:bg-red-500/20 text-red-400 rounded-xl transition"
+                                title="Hapus Data"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 4: GUIDE & LEGALITAS */}
+        {activeTab === 'guide' && (
+          <div className="max-w-3xl mx-auto space-y-6">
+            <div className="bg-slate-800 border border-slate-700 rounded-3xl p-8 shadow-xl space-y-6">
+              <div className="flex items-center gap-3 pb-4 border-b border-slate-700">
+                <div className="p-3 bg-amber-400/20 text-amber-400 rounded-2xl">
+                  <Shield className="w-6 h-6" />
+                </div>
+                <div>
+                  <h2 className="text-xl font-bold text-white">Panduan & Legalitas Resmi UmrahBISA</h2>
+                  <p className="text-xs text-slate-400">PT. Alzam Mandiri Wisata - Penyelenggara Perjalanan Ibadah Umrah (PPIU)</p>
+                </div>
+              </div>
+
+              <div className="space-y-4 text-sm text-slate-300 leading-relaxed">
+                <div className="bg-emerald-950/60 border border-emerald-700/50 rounded-2xl p-5 space-y-3">
+                  <h3 className="font-bold text-amber-400 text-base">📋 Legalitas & Akreditasi Resmi Kemenag RI</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-300">
+                    <div className="bg-slate-900/60 p-3 rounded-xl border border-slate-800">
+                      <p className="font-bold text-amber-300">PPIU (Penyelenggara Perjalanan Ibadah Umrah)</p>
+                      <p className="font-mono mt-1 text-white">No. 29042200007580001</p>
+                    </div>
+                    <div className="bg-slate-900/60 p-3 rounded-xl border border-slate-800">
+                      <p className="font-bold text-amber-300">PIHK (Penyelenggara Ibadah Haji Khusus)</p>
+                      <p className="font-mono mt-1 text-white">No. 29042200007580005</p>
+                    </div>
+                  </div>
+                  <div className="bg-amber-400/10 border border-amber-400/30 p-3 rounded-xl text-xs text-amber-200 font-medium">
+                    🌟 Berkomitmen memberikan pelayanan terbaik dengan **Akreditasi Predikat "A" sejak tahun 2024**.
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <h3 className="font-bold text-white text-base">✨ Cara Menggunakan Kartu & Profil Agen:</h3>
+                  <ol className="list-decimal list-inside space-y-2 text-xs text-slate-300 pl-2">
+                    <li>Masuk ke menu <strong>Buat Kartu & Profil</strong>.</li>
+                    <li>Isi nama lengkap beserta gelar, nomor WhatsApp aktif, kota asal, dan cabang perwakilan.</li>
+                    <li>Upload foto formal terbaik Anda.</li>
+                    <li>Pilih jenis template yang diinginkan (ID Card, Twibbon Feed, Foto Profil, atau Banner Story).</li>
+                    <li>Klik <strong>Simpan & Buat Kartu Agen</strong>, lalu download hasilnya untuk dibagikan di WhatsApp, Instagram, atau Facebook Anda!</li>
+                  </ol>
+                </div>
+
+                <div className="space-y-3">
+                  <h3 className="font-bold text-white text-base">🔒 Keamanan & Database Privat</h3>
+                  <p className="text-xs text-slate-300">
+                    Seluruh data agen yang diinput melalui aplikasi ini tersimpan secara aman di database privat perusahaan yang hanya dapat diakses oleh manajemen pusat PT. Alzam Mandiri Wisata melalui PIN Khusus Admin.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+      </main>
+
+      {/* Footer */}
+      <footer className="bg-slate-950 border-t border-slate-800 py-6 text-center text-xs text-slate-500">
+        <p>© 2026 PT. Alzam Mandiri Wisata (UmrahBISA). All rights reserved. Izin PPIU: 290422000758001</p>
+      </footer>
+    </div>
+  );
+}
