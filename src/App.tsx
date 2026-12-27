@@ -163,44 +163,171 @@ export default function App() {
     alert('Berhasil! Kartu & Profil Agen Anda telah dibuat dan tersimpan di database privat.');
   };
 
+  const generateCardCanvas = async (): Promise<HTMLCanvasElement> => {
+    const canvas = document.createElement('canvas');
+    const isIdCard = templateType === 'idcard';
+    const isTwibbon = templateType === 'twibbon';
+    const isSquare = templateType === 'square';
+
+    canvas.width = isIdCard ? 760 : isTwibbon ? 840 : isSquare ? 800 : 1000;
+    canvas.height = isIdCard ? 1200 : isTwibbon ? 840 : isSquare ? 800 : 600;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas context not available');
+
+    // 1. Background Gradient
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+    bgGrad.addColorStop(0, '#065f46');
+    bgGrad.addColorStop(0.5, '#022c22');
+    bgGrad.addColorStop(1, '#020617');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // 2. Gold Border
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 12;
+    ctx.strokeRect(6, 6, canvas.width - 12, canvas.height - 12);
+
+    const loadImage = (src: string): Promise<HTMLImageElement> => {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => resolve(img);
+        img.onerror = (e) => reject(e);
+        img.src = src;
+      });
+    };
+
+    try {
+      const [logo1, logo2, agentImg] = await Promise.all([
+        loadImage('/assets/aistudio/Logo_UmrahBISA_98b467bf.png'),
+        loadImage('/assets/aistudio/Logo_Alzam_f3f29718.png'),
+        loadImage(photoUrl || 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="150" height="150"><circle cx="75" cy="75" r="75" fill="%23047857"/></svg>')
+      ]);
+
+      // Header Box
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+      ctx.beginPath();
+      ctx.roundRect(30, 30, canvas.width - 60, 110, 20);
+      ctx.fill();
+
+      // Logos
+      ctx.drawImage(logo1, 45, 45, 80, 80);
+      ctx.drawImage(logo2, 135, 45, 80, 80);
+
+      // Accreditation & PPIU/PIHK
+      ctx.fillStyle = '#022c22';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText('AKREDITASI "A" (2024)', canvas.width - 50, 65);
+      
+      ctx.font = 'bold 13px monospace';
+      ctx.fillStyle = '#047857';
+      ctx.fillText('PPIU: 29042200007580001', canvas.width - 50, 95);
+      ctx.fillText('PIHK: 29042200007580005', canvas.width - 50, 120);
+
+      // Agent Photo
+      const centerX = canvas.width / 2;
+      const centerY = isIdCard ? 380 : isTwibbon ? 330 : isSquare ? 330 : 260;
+      const photoSize = 180;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(centerX, centerY, photoSize / 2, 0, Math.PI * 2);
+      ctx.closePath();
+      ctx.clip();
+      ctx.drawImage(agentImg, centerX - photoSize / 2, centerY - photoSize / 2, photoSize, photoSize);
+      ctx.restore();
+
+      // Photo border
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(centerX, centerY, photoSize / 2, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Name
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 32px sans-serif';
+      ctx.textAlign = 'center';
+      const nameY = centerY + photoSize / 2 + 50;
+      ctx.fillText(fullName || 'Nama Agen Resmi', centerX, nameY);
+
+      // Role Badge
+      ctx.fillStyle = '#047857';
+      ctx.strokeStyle = '#10b981';
+      ctx.lineWidth = 2;
+      const roleText = role || 'Agen';
+      ctx.font = 'bold 16px sans-serif';
+      const roleWidth = ctx.measureText(roleText).width + 40;
+      ctx.beginPath();
+      ctx.roundRect(centerX - roleWidth / 2, nameY + 20, roleWidth, 36, 18);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#fde047';
+      ctx.fillText(roleText, centerX, nameY + 44);
+
+      // ID Code
+      ctx.fillStyle = '#fde047';
+      ctx.font = 'bold 22px monospace';
+      ctx.fillText(uniqueCode || '00001', centerX, nameY + 90);
+
+      // City / Branch
+      ctx.fillStyle = '#d1fae5';
+      ctx.font = '16px sans-serif';
+      ctx.fillText(`${city || 'Jakarta'} - ${branch || 'Kantor Pusat'}`, centerX, nameY + 125);
+
+      // Footer
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.4)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(40, canvas.height - 70);
+      ctx.lineTo(canvas.width - 40, canvas.height - 70);
+      ctx.stroke();
+
+      ctx.fillStyle = '#d1fae5';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('www.umrahbisa.com', 50, canvas.height - 35);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#fde047';
+      ctx.fillText('#SemuaBISAUmrah', canvas.width - 50, canvas.height - 35);
+
+    } catch (err) {
+      console.error('Canvas generation error:', err);
+    }
+
+    return canvas;
+  };
+
   const downloadCardImage = async () => {
-    if (!cardRef.current) return;
     setIsDownloading(true);
     try {
-      const canvas = await html2canvas(cardRef.current, {
-        scale: 2,
-        useCORS: true,
-        allowTaint: false,
-        backgroundColor: null,
-        logging: false
-      });
-      const imageStr = canvas.toDataURL('image/png');
+      const canvas = await generateCardCanvas();
+      const fileName = `UmrahBISA-Agen-${(fullName || 'Profile').replace(/\s+/g, '_')}.png`;
+      const dataUrl = canvas.toDataURL('image/png');
+
       const link = document.createElement('a');
-      link.download = `UmrahBISA-Agen-${(fullName || 'Profile').replace(/\s+/g, '_')}.png`;
-      link.href = imageStr;
+      link.download = fileName;
+      link.href = dataUrl;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+      
+      setIsDownloading(false);
       confetti({ particleCount: 50, spread: 60 });
     } catch (err: any) {
       console.error('Download error:', err);
-      alert('Gagal mendownload gambar: ' + (err?.message || 'CORS or Render error') + '. Pastikan foto profil dapat dimuat dengan baik.');
-    } finally {
+      alert('Gagal mendownload gambar: ' + (err?.message || 'Terjadi kesalahan sistem'));
       setIsDownloading(false);
     }
   };
 
   const downloadCardPDF = async () => {
-    if (!cardRef.current) return;
     setIsDownloading(true);
     try {
-      const canvas = await html2canvas(cardRef.current, {
-        scale: 2,
-        useCORS: true,
-        allowTaint: false,
-        backgroundColor: null,
-        logging: false
-      });
+      const canvas = await generateCardCanvas();
       const imgData = canvas.toDataURL('image/png');
       
       const pdf = new jsPDF({
@@ -224,7 +351,7 @@ export default function App() {
       confetti({ particleCount: 50, spread: 60 });
     } catch (err: any) {
       console.error('PDF Download error:', err);
-      alert('Gagal mendownload PDF: ' + (err?.message || 'Render error'));
+      alert('Gagal mendownload PDF: ' + (err?.message || 'Terjadi kesalahan sistem'));
     } finally {
       setIsDownloading(false);
     }
@@ -579,11 +706,13 @@ export default function App() {
                       <img 
                         src="/assets/aistudio/Logo_UmrahBISA_98b467bf.png" 
                         alt="Logo UmrahBISA" 
+                        crossOrigin="anonymous"
                         className="w-12 h-12 object-contain" 
                       />
                       <img 
                         src="/assets/aistudio/Logo_Alzam_f3f29718.png" 
                         alt="Logo PT Alzam" 
+                        crossOrigin="anonymous"
                         className="w-12 h-12 object-contain" 
                       />
                     </div>
@@ -605,6 +734,7 @@ export default function App() {
                       <img
                         src={photoUrl}
                         alt="Agent"
+                        crossOrigin="anonymous"
                         className="relative w-28 h-28 rounded-full object-cover border-4 shadow-xl"
                         style={{ borderColor: '#022c22' }}
                       />
