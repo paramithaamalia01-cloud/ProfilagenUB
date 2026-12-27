@@ -208,11 +208,21 @@ export default function App() {
     };
 
     try {
-      const [logo1, logo2, agentImg] = await Promise.all([
+      const [logo1, logo2, agentImg, wmLogo] = await Promise.all([
         loadImage('/assets/aistudio/Logo_UmrahBISA_98b467bf.png'),
         loadImage('/assets/aistudio/Logo_Alzam_f3f29718.png'),
-        loadImage(photoUrl || 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="150" height="150"><circle cx="75" cy="75" r="75" fill="%23047857"/></svg>')
+        loadImage(photoUrl || 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="150" height="150"><circle cx="75" cy="75" r="75" fill="%23047857"/></svg>'),
+        loadImage('/assets/aistudio/Logo_Alzam_f3f29718.png')
       ]);
+
+      // Background Watermark Logo (30% opacity / transparency)
+      ctx.save();
+      ctx.globalAlpha = 0.3;
+      const wmSize = Math.min(canvas.width, canvas.height) * 0.65;
+      const wmX = (canvas.width - wmSize) / 2;
+      const wmY = (canvas.height - wmSize) / 2;
+      ctx.drawImage(wmLogo, wmX, wmY, wmSize, wmSize);
+      ctx.restore();
 
       // Top Header Row matching live preview:
       // Left Logo Container (White rounded box)
@@ -307,6 +317,11 @@ export default function App() {
       ctx.fillStyle = '#d1fae5';
       ctx.font = '16px sans-serif';
       ctx.fillText(`${city || 'Jakarta'} - ${branch || 'Kantor Pusat'}`, centerX, nameY + 125);
+
+      // Phone Number
+      ctx.fillStyle = '#fde047';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.fillText(`WA: ${phone || '0812xxxxxxx'}`, centerX, nameY + 155);
 
       // Footer
       ctx.strokeStyle = 'rgba(245, 158, 11, 0.4)';
@@ -739,6 +754,16 @@ export default function App() {
                         : 'w-[500px] h-[300px] rounded-2xl border-4 p-6 flex flex-col justify-between'
                     }`}
                   >
+                    {/* Background Watermark Logo (30% transparency) */}
+                    <div className="absolute inset-0 flex items-center justify-center opacity-30 pointer-events-none overflow-hidden">
+                      <img 
+                        src="/assets/aistudio/Logo_Alzam_f3f29718.png" 
+                        alt="Watermark Logo" 
+                        crossOrigin="anonymous"
+                        className="w-3/4 h-3/4 object-contain filter blur-[0.5px]" 
+                      />
+                    </div>
+
                     {/* Background Islamic Geometric Pattern Watermark */}
                     <div className="absolute inset-0 opacity-10 pointer-events-none bg-[radial-gradient(#f59e0b_1px,transparent_1px)] [background-size:16px_16px]"></div>
 
@@ -821,6 +846,7 @@ export default function App() {
                           {role}
                         </span>
                         <p style={{ color: '#fde047' }} className="text-xs font-mono font-bold mt-1">{uniqueCode} | {city}</p>
+                        <p style={{ color: '#d1fae5' }} className="text-xs font-bold mt-0.5">WA: {phone || '0812xxxxxxx'}</p>
                         <div style={{ backgroundColor: 'rgba(2, 44, 34, 0.9)', borderColor: 'rgba(245, 158, 11, 0.5)' }} className="border rounded-xl px-4 py-1.5 mt-2 text-xs text-emerald-100 font-semibold">
                           ✨ Mitra Resmi UmrahBISA
                         </div>
@@ -841,6 +867,7 @@ export default function App() {
                         </span>
                         <span style={{ color: '#fde047' }} className="text-xs font-mono font-bold mt-1">{uniqueCode}</span>
                         <p style={{ color: '#a7f3d0' }} className="text-xs mt-1">{city} - {branch}</p>
+                        <p style={{ color: '#fde047' }} className="text-xs font-bold mt-0.5">WA: {phone || '0812xxxxxxx'}</p>
                       </div>
                     )}
 
