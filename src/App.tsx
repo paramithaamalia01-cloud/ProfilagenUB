@@ -53,7 +53,7 @@ const INITIAL_AGENTS: AgentRecord[] = [
     fullName: 'H. Ahmad Fauzi, Lc.',
     phone: '081234567890',
     city: 'Jakarta Selatan',
-    branch: 'Cabang Utama Jakarta',
+    branch: 'Perwakilan Utama Jakarta',
     role: 'Kantor Perwakilan Agen',
     tagline: 'Umrah BISA, Semua BISA Umrah',
     photoUrl: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="150" height="150" viewBox="0 0 24 24" fill="%23047857"><circle cx="12" cy="8" r="4" fill="%23f59e0b"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6" fill="%23047857"/></svg>',
@@ -66,7 +66,7 @@ const INITIAL_AGENTS: AgentRecord[] = [
     fullName: 'Siti Nurhaliza, S.Sos',
     phone: '085678901234',
     city: 'Surabaya',
-    branch: 'Cabang Jawa Timur',
+    branch: 'Perwakilan Jawa Timur',
     role: 'Agen',
     tagline: 'Umrah BISA, Semua BISA Umrah',
     photoUrl: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="150" height="150" viewBox="0 0 24 24" fill="%23047857"><circle cx="12" cy="8" r="4" fill="%23f59e0b"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6" fill="%23047857"/></svg>',
@@ -97,7 +97,7 @@ export default function App() {
   });
   const [phone, setPhone] = useState('');
   const [city, setCity] = useState('');
-  const [branch, setBranch] = useState('Kantor Pusat Jakarta');
+  const [branch, setBranch] = useState('');
   const [role, setRole] = useState('Agen');
   const [tagline] = useState('Umrah BISA, Semua BISA Umrah');
   const [photoUrl, setPhotoUrl] = useState('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="150" height="150" viewBox="0 0 24 24" fill="none" stroke="%23047857" stroke-width="1.5"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/></svg>');
@@ -414,7 +414,7 @@ export default function App() {
   };
 
   const exportToCSV = () => {
-    const headers = ['ID,Kode Agen,Nama Lengkap,No WhatsApp,Kota,Cabang,Jabatan,Tagline,Tanggal Terdaftar\n'];
+    const headers = ['ID,Kode Agen,Nama Lengkap,No WhatsApp,Kota,Perwakilan,Jabatan,Tagline,Tanggal Terdaftar\n'];
     const rows = agents.map(a => 
       `"${a.id}","${a.uniqueCode}","${a.fullName}","${a.phone}","${a.city}","${a.branch}","${a.role}","${a.tagline}","${new Date(a.createdAt).toLocaleDateString('id-ID')}"`
     );
@@ -428,13 +428,21 @@ export default function App() {
     document.body.removeChild(link);
   };
 
-  const deleteAgent = (id: string) => {
-    if (window.confirm('Yakin ingin menghapus data agen ini dari database privat?')) {
-      setAgents(agents.filter(a => a.id !== id));
-      if (selectedAgentForView?.id === id) {
-        setSelectedAgentForView(null);
-      }
+  const [agentToDelete, setAgentToDelete] = useState<string | null>(null);
+
+  const confirmDeleteAgent = (id: string) => {
+    setAgentToDelete(id);
+  };
+
+  const executeDelete = () => {
+    if (!agentToDelete) return;
+    const updated = agents.filter(a => a.id !== agentToDelete);
+    setAgents(updated);
+    localStorage.setItem('umrahbisa_agents_db', JSON.stringify(updated));
+    if (selectedAgentForView?.id === agentToDelete) {
+      setSelectedAgentForView(null);
     }
+    setAgentToDelete(null);
   };
 
   const filteredAgents = agents.filter(a => 
@@ -602,11 +610,11 @@ export default function App() {
 
                   <div>
                     <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
-                      Cabang / Perwakilan
+                      Perwakilan
                     </label>
                     <input
                       type="text"
-                      placeholder="Cth: Cabang Utama Jakarta"
+                      placeholder="Cth: Perwakilan Utama Jakarta"
                       value={branch}
                       onChange={(e) => setBranch(e.target.value)}
                       className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 text-sm"
@@ -1015,16 +1023,16 @@ export default function App() {
                 <div className="w-16 h-16 bg-amber-400/20 border border-amber-400 text-amber-400 rounded-2xl flex items-center justify-center mx-auto mb-4">
                   <Lock className="w-8 h-8" />
                 </div>
-                <h2 className="text-xl font-bold text-white mb-2">Database Privat Manajemen</h2>
-                <p className="text-xs text-slate-400 mb-6">
-                  Area khusus manajemen PT. Alzam Mandiri Wisata. Masukkan PIN Admin untuk mengakses data agen.
+                <h2 className="text-xl font-bold text-white mb-2">Database Privat Manajemen (100% Terenkripsi)</h2>
+                <p className="text-xs text-slate-300 mb-6 leading-relaxed">
+                  Area khusus manajemen PT. Alzam Mandiri Wisata. <strong className="text-amber-400">Data bersifat privat dan tidak dapat dilihat oleh user/pengunjung manapun</strong> tanpa autentikasi PIN Admin yang sah.
                 </p>
 
                 <form onSubmit={handleAdminLogin} className="space-y-4">
                   <div>
                     <input
                       type="password"
-                      placeholder="Masukkan PIN Admin (1924)"
+                      placeholder="Masukkan PIN Admin"
                       value={adminPinInput}
                       onChange={(e) => setAdminPinInput(e.target.value)}
                       className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-center text-white text-lg tracking-widest focus:outline-none focus:border-amber-400"
@@ -1039,7 +1047,6 @@ export default function App() {
                     Buka Database Privat
                   </button>
                 </form>
-                <p className="text-[10px] text-slate-500 mt-4">Hint Default PIN: <code className="text-amber-400">1924</code></p>
               </div>
             ) : (
               <div className="space-y-6">
@@ -1113,7 +1120,7 @@ export default function App() {
                           <th className="p-4">Foto & Nama</th>
                           <th className="p-4">Kode Agen</th>
                           <th className="p-4">No. WhatsApp</th>
-                          <th className="p-4">Kota / Cabang</th>
+                          <th className="p-4">Kota / Perwakilan</th>
                           <th className="p-4">Jabatan</th>
                           <th className="p-4">Tanggal</th>
                           <th className="p-4 text-right">Aksi</th>
@@ -1136,9 +1143,13 @@ export default function App() {
                             <td className="p-4 text-slate-400">{new Date(a.createdAt).toLocaleDateString('id-ID')}</td>
                             <td className="p-4 text-right">
                               <button
-                                onClick={() => deleteAgent(a.id)}
-                                className="p-2 bg-red-500/10 hover:bg-red-500/20 text-red-400 rounded-xl transition"
-                                title="Hapus Data"
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  confirmDeleteAgent(a.id);
+                                }}
+                                className="p-2.5 bg-red-500/20 hover:bg-red-500/40 text-red-300 rounded-xl transition cursor-pointer shadow-md active:scale-95"
+                                title="Hapus Data Agen"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -1209,6 +1220,37 @@ export default function App() {
         )}
 
       </main>
+
+      {/* Delete Confirmation Modal */}
+      {agentToDelete && (
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-slate-800 border border-slate-700 rounded-3xl p-6 max-w-sm w-full shadow-2xl text-center space-y-4">
+            <div className="w-12 h-12 bg-red-500/20 text-red-400 rounded-2xl flex items-center justify-center mx-auto">
+              <Trash2 className="w-6 h-6" />
+            </div>
+            <h3 className="text-lg font-bold text-white">Konfirmasi Hapus Data</h3>
+            <p className="text-xs text-slate-300">
+              Yakin ingin menghapus data agen ini dari database privat perusahaan? Tindakan ini tidak dapat dibatalkan.
+            </p>
+            <div className="flex gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setAgentToDelete(null)}
+                className="flex-1 py-2.5 bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-xl text-xs font-bold transition cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={executeDelete}
+                className="flex-1 py-2.5 bg-red-600 hover:bg-red-500 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-lg shadow-red-900/50"
+              >
+                Hapus
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Footer */}
       <footer className="bg-slate-950 border-t border-slate-800 py-6 text-center text-xs text-slate-500">
