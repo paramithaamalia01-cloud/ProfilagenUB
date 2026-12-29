@@ -66,6 +66,40 @@ function readOldLocalAgents(): AgentRecord[] {
   }
 }
 
+/** Bucket foto bersifat privat, jadi foto dibuka lewat tautan sementara. */
+async function signPhotos(rows: { foto_path: string | null }[]): Promise<Map<string | null, string>> {
+  const paths = rows.flatMap((row) => (row.foto_path ? [row.foto_path] : []));
+  const urls = new Map<string | null, string>();
+  if (paths.length > 0) {
+    const { data: signed } = await supabase.storage.from(PHOTO_BUCKET).createSignedUrls(paths, 3600);
+    signed?.forEach((item) => {
+      if (item.path && item.signedUrl) urls.set(item.path, item.signedUrl);
+    });
+  }
+  return urls;
+}
+
+const isValidPhoto = (file: File) =>
+  ['image/jpeg', 'image/png'].includes(file.type) && file.size <= 5 * 1024 * 1024;
+
+/** Perkecil foto supaya direktori ringan; data lokasi dari kamera ikut terbuang. */
+async function shrinkPhoto(file: Blob): Promise<Blob> {
+  const image = await createImageBitmap(file);
+  const scale = Math.min(1, 800 / Math.max(image.width, image.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(image.width * scale));
+  canvas.height = Math.max(1, Math.round(image.height * scale));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Foto tidak bisa diproses di browser ini.');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  image.close();
+  return new Promise((resolve, reject) =>
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Foto tidak bisa diproses.'))), 'image/jpeg', 0.85)
+  );
+}
+
 async function fetchAgents(): Promise<AgentRecord[]> {
   const agents: AgentRecord[] = [];
   for (let from = 0; ; from += PAGE_SIZE) {
@@ -77,15 +111,7 @@ async function fetchAgents(): Promise<AgentRecord[]> {
       .range(from, from + PAGE_SIZE - 1);
     if (error) throw error;
 
-    // Bucket foto bersifat privat, jadi foto dibuka lewat tautan sementara
-    const paths = data.flatMap((row) => (row.foto_path ? [row.foto_path] : []));
-    const urls = new Map<string, string>();
-    if (paths.length > 0) {
-      const { data: signed } = await supabase.storage.from(PHOTO_BUCKET).createSignedUrls(paths, 3600);
-      signed?.forEach((item) => {
-        if (item.path && item.signedUrl) urls.set(item.path, item.signedUrl);
-      });
-    }
+    const urls = await signPhotos(data);
     for (const row of data) {
       agents.push({
         id: row.id,
@@ -107,7 +133,7 @@ async function fetchAgents(): Promise<AgentRecord[]> {
   }
 }
 
-/** Direktori untuk umum: database hanya mengirim agen aktif, tanpa foto dan status. */
+/** Direktori untuk umum: database hanya mengirim agen aktif, tanpa status. */
 async function fetchPublicAgents(): Promise<AgentRecord[]> {
   const agents: AgentRecord[] = [];
   for (let from = 0; ; from += PAGE_SIZE) {
@@ -126,7 +152,9 @@ async function fetchPublicAgents(): Promise<AgentRecord[]> {
       jabatan: string;
       tagline: string;
       dibuat_pada: string;
+      foto_path: string | null;
     }[];
+    const urls = await signPhotos(rows);
     for (const row of rows) {
       agents.push({
         id: row.kode,
@@ -137,7 +165,7 @@ async function fetchPublicAgents(): Promise<AgentRecord[]> {
         branch: row.perwakilan || '-',
         role: row.jabatan,
         tagline: row.tagline,
-        photoUrl: PLACEHOLDER_PHOTO,
+        photoUrl: urls.get(row.foto_path) || PLACEHOLDER_PHOTO,
         templateType: 'idcard',
         createdAt: row.dibuat_pada,
       });
@@ -165,7 +193,7 @@ export default function App() {
   const [photoUrl, setPhotoUrl] = useState(PLACEHOLDER_PHOTO);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const registeredRef = useRef<{ key: string; kode: string } | null>(null);
+  const registeredRef = useRef<{ key: string; kode: string; pendingPhoto: string | null } | null>(null);
   const [templateType, setTemplateType] = useState<'idcard' | 'twibbon' | 'square' | 'banner'>('idcard');
   const [isCardGenerated, setIsCardGenerated] = useState(false);
 
@@ -250,7 +278,7 @@ export default function App() {
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      if (!isValidPhoto(file)) {
         alert('Foto harus JPG atau PNG dengan ukuran maksimal 5MB.');
         e.target.value = '';
         return;
@@ -264,15 +292,36 @@ export default function App() {
     }
   };
 
-  // Foto hanya bisa disimpan oleh staf; pendaftar umum tetap memakainya di kartu yang diunduh
+  // Ganti foto agen yang sudah terdaftar, khusus staf
   const uploadPhoto = async (kode: string, file: File) => {
-    const path = `${kode}-${Date.now()}.${file.type === 'image/png' ? 'png' : 'jpg'}`;
+    const path = `${kode}-${Date.now()}.jpg`;
     const { error: uploadError } = await supabase.storage
       .from(PHOTO_BUCKET)
-      .upload(path, file, { contentType: file.type });
+      .upload(path, await shrinkPhoto(file), { contentType: 'image/jpeg' });
     if (uploadError) throw uploadError;
     const { error } = await supabase.from('agen').update({ foto_path: path }).eq('kode', kode);
     if (error) throw error;
+  };
+
+  const [photoBusyId, setPhotoBusyId] = useState<string | null>(null);
+  const changePhoto = async (agent: AgentRecord, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!isValidPhoto(file)) {
+      alert('Foto harus JPG atau PNG dengan ukuran maksimal 5MB.');
+      return;
+    }
+    setPhotoBusyId(agent.id);
+    try {
+      await uploadPhoto(agent.uniqueCode, file);
+      if (agent.photoPath) await supabase.storage.from(PHOTO_BUCKET).remove([agent.photoPath]);
+      setAgents(await fetchAgents());
+    } catch (err) {
+      alert(`Foto ${agent.fullName} belum tersimpan. ${pesanError(err)}`);
+    } finally {
+      setPhotoBusyId(null);
+    }
   };
 
   const handleGenerate = async (e: React.FormEvent) => {
@@ -286,31 +335,46 @@ export default function App() {
     try {
       // Klik ulang dengan data yang sama tidak mendaftarkan agen dua kali
       const key = JSON.stringify([fullName, phone, city, branch, role]);
-      let kode = registeredRef.current?.key === key ? registeredRef.current.kode : null;
+      let registered = registeredRef.current?.key === key ? registeredRef.current : null;
       let photoNote = '';
-      if (!kode) {
+      if (!registered) {
+        const photoId = photoFile ? crypto.randomUUID() : null;
         const register = () =>
-          supabase.rpc('daftar_agen', {
+          supabase.rpc('daftar_agen_berfoto', {
             p_nama: fullName,
             p_no_wa: phone,
             p_kota: city,
             p_perwakilan: branch || null,
             p_jabatan: role,
             p_template: templateType,
+            p_foto: photoId,
           });
         let { data, error } = await register();
-        // Nomor urut bisa sudah dipakai agen lama yang diunggah; percobaan berikutnya mendapat nomor baru
+        // Nomor acak bisa sudah dipakai; percobaan berikutnya mendapat nomor baru
         for (let i = 0; i < 20 && error?.code === '23505'; i++) ({ data, error } = await register());
         if (error) throw error;
-        kode = data as string;
-        registeredRef.current = { key, kode };
-        if (isAdminLoggedIn) {
-          try {
-            if (photoFile) await uploadPhoto(kode, photoFile);
-            setAgents(await fetchAgents());
-          } catch (err) {
-            photoNote = ` Namun foto atau daftar agen gagal diperbarui: ${pesanError(err)}`;
-          }
+        registered = { key, kode: data as string, pendingPhoto: photoId && `pendaftar/${photoId}.jpg` };
+        registeredRef.current = registered;
+      }
+      const kode = registered.kode;
+      // Database hanya menerima foto di path acak yang dicatat saat mendaftar. Klik ulang mencoba lagi bila gagal.
+      if (registered.pendingPhoto && photoFile) {
+        try {
+          const { error } = await supabase.storage
+            .from(PHOTO_BUCKET)
+            .upload(registered.pendingPhoto, await shrinkPhoto(photoFile), { contentType: 'image/jpeg' });
+          // Sudah ada berarti unggahan sebelumnya sebenarnya berhasil
+          if (error && !/already exists/i.test(error.message)) throw error;
+          registered.pendingPhoto = null;
+        } catch (err) {
+          photoNote = ` Namun fotonya belum tersimpan, silakan klik tombol ini sekali lagi. ${pesanError(err)}`;
+        }
+      }
+      if (isAdminLoggedIn) {
+        try {
+          setAgents(await fetchAgents());
+        } catch (err) {
+          photoNote += ` Daftar agen gagal diperbarui: ${pesanError(err)}`;
         }
       }
       setUniqueCode(kode);
@@ -923,7 +987,7 @@ export default function App() {
                 </div>
 
                 <p className="text-[11px] text-slate-400">
-                  Setelah diaktifkan admin, nama, nomor WhatsApp, dan kota Anda tampil di Direktori Agen yang bisa dilihat semua orang.
+                  Setelah diaktifkan admin, nama, foto, nomor WhatsApp, dan kota Anda tampil di Direktori Agen yang bisa dilihat semua orang.
                 </p>
 
                 <button
@@ -1139,7 +1203,7 @@ export default function App() {
                   </div>
 
                   <p className="text-xs text-slate-400 text-center mt-4">
-                    💡 Data Anda tersimpan di database perusahaan. Setelah diaktifkan, nama, nomor WhatsApp, dan kota Anda tampil di Direktori Agen untuk umum.
+                    💡 Data Anda tersimpan di database perusahaan. Setelah diaktifkan, nama, foto, nomor WhatsApp, dan kota Anda tampil di Direktori Agen untuk umum.
                   </p>
                 </div>
               )}
@@ -1394,7 +1458,18 @@ export default function App() {
                         {filteredAgents.map((a) => (
                           <tr key={a.id} className="hover:bg-slate-700/30 transition">
                             <td className="p-4 flex items-center gap-3">
-                              <img src={a.photoUrl} alt="" className="w-10 h-10 rounded-xl object-cover border border-amber-400" />
+                              <label className="relative shrink-0 cursor-pointer" title="Ganti foto">
+                                <img src={a.photoUrl} alt="" className={`w-10 h-10 rounded-xl object-cover border border-amber-400 ${photoBusyId === a.id ? 'opacity-40' : ''}`} />
+                                <Camera className="absolute -bottom-1 -right-1 w-4 h-4 p-0.5 rounded-full bg-amber-400 text-slate-900" />
+                                <input
+                                  type="file"
+                                  accept="image/jpeg,image/png"
+                                  aria-label={`Ganti foto ${a.fullName}`}
+                                  className="sr-only"
+                                  disabled={photoBusyId !== null}
+                                  onChange={(e) => changePhoto(a, e)}
+                                />
+                              </label>
                               <div>
                                 <div className="font-bold text-white">{a.fullName}</div>
                                 <div className="text-[10px] text-slate-400">{a.tagline}</div>
