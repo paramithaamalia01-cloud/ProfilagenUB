@@ -45,6 +45,7 @@ interface AgentRecord {
   templateType: 'idcard' | 'twibbon' | 'square' | 'banner';
   createdAt: string;
   photoPath?: string | null;
+  oldPhotos?: string[];
   status?: 'menunggu' | 'aktif' | 'nonaktif';
 }
 
@@ -108,28 +109,30 @@ const toDataUrl = (blob: Blob) =>
     reader.readAsDataURL(blob);
   });
 
-function checkPinResult(result: string) {
+type AgentIdentity = { name: string; phone: string };
+
+function checkPhotoResult(result: string) {
   if (result === 'ok') return;
-  if (result === 'terkunci') throw new Error('PIN salah 5 kali. Coba lagi 15 menit lagi.');
-  if (result === 'salah') throw new Error('Nomor WhatsApp atau PIN salah. Jika belum punya PIN, minta ke admin.');
+  if (result === 'terlalu_sering') throw new Error('Foto sudah diganti beberapa kali. Coba lagi satu jam lagi.');
+  if (result === 'tidak_ditemukan') throw new Error('Data agen tidak ditemukan.');
   throw new Error('Unggahan foto belum selesai.');
 }
 
-/** Ganti foto milik agen sendiri: pesan path acak dengan PIN, unggah, lalu pasang. */
-async function saveOwnPhoto(account: { phone: string; pin: string }, file: Blob) {
+/** Agen mengganti fotonya sendiri: pesan path acak, unggah, lalu pasang. Data lain tidak bisa diubah dari sini. */
+async function saveOwnPhoto(agent: AgentIdentity, file: Blob) {
   const photo = await shrinkPhoto(file);
   const photoId = crypto.randomUUID();
-  const login = { p_no_wa: account.phone, p_pin: account.pin };
-  const reserved = await supabase.rpc('siapkan_foto_agen', { ...login, p_foto: photoId });
+  const params = { p_nama: agent.name, p_no_wa: agent.phone, p_foto: photoId };
+  const reserved = await supabase.rpc('pesan_foto_agen', params);
   if (reserved.error) throw reserved.error;
-  checkPinResult(reserved.data);
+  checkPhotoResult(reserved.data);
   const { error } = await supabase.storage
     .from(PHOTO_BUCKET)
     .upload(`pendaftar/${photoId}.jpg`, photo, { contentType: 'image/jpeg' });
   if (error) throw error;
-  const done = await supabase.rpc('pasang_foto_agen', login);
-  if (done.error) throw done.error;
-  checkPinResult(done.data);
+  const saved = await supabase.rpc('simpan_foto_agen', params);
+  if (saved.error) throw saved.error;
+  checkPhotoResult(saved.data);
 }
 
 async function fetchAgents(): Promise<AgentRecord[]> {
@@ -137,7 +140,7 @@ async function fetchAgents(): Promise<AgentRecord[]> {
   for (let from = 0; ; from += PAGE_SIZE) {
     const { data, error } = await supabase
       .from('agen')
-      .select('id, kode, nama_lengkap, no_wa, kota, perwakilan, jabatan, tagline, template, foto_path, status, dibuat_pada')
+      .select('id, kode, nama_lengkap, no_wa, kota, perwakilan, jabatan, tagline, template, foto_path, foto_lama, status, dibuat_pada')
       .order('dibuat_pada', { ascending: false })
       .order('id')
       .range(from, from + PAGE_SIZE - 1);
@@ -156,6 +159,7 @@ async function fetchAgents(): Promise<AgentRecord[]> {
         tagline: row.tagline,
         photoUrl: urls.get(row.foto_path) || PLACEHOLDER_PHOTO,
         photoPath: row.foto_path,
+        oldPhotos: row.foto_lama,
         templateType: row.template,
         status: row.status,
         createdAt: row.dibuat_pada,
@@ -225,10 +229,10 @@ export default function App() {
   const [photoUrl, setPhotoUrl] = useState(PLACEHOLDER_PHOTO);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const [pin, setPin] = useState('');
-  // Setelah terdaftar atau masuk, data terkunci. PIN hanya disimpan di memori halaman ini.
+  // Setelah terdaftar atau kartu dibuka lagi, data terkunci
   const [isLocked, setIsLocked] = useState(false);
-  const [account, setAccount] = useState<{ phone: string; pin: string } | null>(null);
+  // Terisi bila nama dan nomor WhatsApp sudah dicocokkan, sehingga foto baru ikut tersimpan
+  const [identity, setIdentity] = useState<AgentIdentity | null>(null);
   const [isSavingPhoto, setIsSavingPhoto] = useState(false);
   const [templateType, setTemplateType] = useState<'idcard' | 'twibbon' | 'square' | 'banner'>('idcard');
   const [isCardGenerated, setIsCardGenerated] = useState(false);
@@ -320,11 +324,11 @@ export default function App() {
       input.value = '';
       return;
     }
-    if (account) {
+    if (identity) {
       setIsSavingPhoto(true);
       setCardNote(null);
       try {
-        await saveOwnPhoto(account, file);
+        await saveOwnPhoto(identity, file);
         setPhotoUrl(await toDataUrl(file));
         setCardNote('Foto baru tersimpan. Unduh lagi kartu Anda supaya memakai foto ini.');
       } catch (err) {
@@ -337,6 +341,7 @@ export default function App() {
     }
     setPhotoFile(file);
     setPhotoUrl(await toDataUrl(file));
+    if (isLocked) setCardNote('Foto ini hanya dipakai di kartu yang Anda unduh. Untuk mengganti foto di direktori, tekan "Selesai", lalu buka kartu Anda lewat "Sudah terdaftar?".');
   };
 
   // Ganti foto agen yang sudah terdaftar, khusus staf
@@ -371,6 +376,26 @@ export default function App() {
     }
   };
 
+  // Batalkan foto yang keliru: pasang lagi foto sebelumnya
+  const restorePhoto = async (agent: AgentRecord) => {
+    const previous = agent.oldPhotos?.at(-1);
+    if (!previous) return;
+    setPhotoBusyId(agent.id);
+    try {
+      const { error } = await supabase
+        .from('agen')
+        .update({ foto_path: previous, foto_lama: agent.oldPhotos!.slice(0, -1) })
+        .eq('id', agent.id);
+      if (error) throw error;
+      if (agent.photoPath) await supabase.storage.from(PHOTO_BUCKET).remove([agent.photoPath]);
+      setAgents(await fetchAgents());
+    } catch (err) {
+      alert(`Foto ${agent.fullName} belum dikembalikan. ${pesanError(err)}`);
+    } finally {
+      setPhotoBusyId(null);
+    }
+  };
+
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isLocked) return;
@@ -378,23 +403,18 @@ export default function App() {
       alert('Mohon lengkapi Nama Lengkap, No. WhatsApp, dan Kota/Domisili!');
       return;
     }
-    if (!/^[0-9]{6}$/.test(pin)) {
-      alert('PIN harus 6 angka.');
-      return;
-    }
-
     setIsSaving(true);
     try {
       let photoNote = '';
       const register = () =>
-        supabase.rpc('daftar_agen_akun', {
+        supabase.rpc('daftar_agen_berfoto', {
           p_nama: fullName,
           p_no_wa: phone,
           p_kota: city,
           p_perwakilan: branch || null,
           p_jabatan: role,
           p_template: templateType,
-          p_pin: pin,
+          p_foto: null,
         });
       let { data, error } = await register();
       // Nomor acak bisa sudah dipakai; percobaan berikutnya mendapat nomor baru
@@ -402,14 +422,13 @@ export default function App() {
       if (error) throw error;
       const kode = data as string;
       // Mulai dari sini data terkunci, jadi klik ulang tidak mendaftar dua kali
-      const newAccount = { phone, pin };
-      setAccount(newAccount);
+      const registered = { name: kode, phone };
+      setIdentity(registered);
       setIsLocked(true);
-      setPin('');
       setCardNote(null);
       if (photoFile) {
         try {
-          await saveOwnPhoto(newAccount, photoFile);
+          await saveOwnPhoto(registered, photoFile);
         } catch (err) {
           photoNote = ` Namun fotonya belum tersimpan, silakan pilih fotonya lagi. ${pesanError(err)}`;
         }
@@ -428,7 +447,7 @@ export default function App() {
         spread: 70,
         origin: { y: 0.6 }
       });
-      alert(`Berhasil! Data agen tersimpan di database dengan nomor ID ${kode}. Simpan PIN Anda untuk mengganti foto atau mengunduh kartu lagi.${photoNote}`);
+      alert(`Berhasil! Data agen tersimpan di database dengan nomor ID ${kode}. Kartu bisa diunduh lagi dan fotonya bisa diganti lewat "Sudah terdaftar?".${photoNote}`);
     } catch (err) {
       alert(`Data agen belum tersimpan. ${pesanError(err)}`);
     } finally {
@@ -446,7 +465,7 @@ export default function App() {
     role: string;
     templateType: AgentRecord['templateType'];
     photo: string | null;
-  }, login: { phone: string; pin: string } | null) => {
+  }, verified: AgentIdentity | null) => {
     let photo = PLACEHOLDER_PHOTO;
     if (agent.photo) {
       try {
@@ -467,22 +486,21 @@ export default function App() {
     setPhotoFile(null);
     setPhotoUrl(photo);
     setUniqueCode(agent.kode);
-    setPin('');
-    setAccount(login);
+    setIdentity(verified);
     setIsLocked(true);
     setIsCardGenerated(true);
     setActiveTab('generator');
     setCardNote(
       `Kartu ${agent.kode} sudah terbuka. Pilih desain, lalu unduh PNG atau PDF, dan ulangi untuk desain lain.` +
-        (login
-          ? ' Anda juga bisa mengganti foto di bawah.'
+        (verified
+          ? ' Untuk mengganti foto, pilih foto baru di bawah.'
           : photo === PLACEHOLDER_PHOTO
-          ? ' Fotonya belum tersedia, jadi pilih lagi di bawah. Tanpa PIN, foto itu hanya dipakai di kartu dan tidak disimpan.'
+          ? ' Fotonya belum tersedia, jadi pilih lagi di bawah. Foto itu hanya dipakai di kartu dan tidak disimpan.'
           : '')
     );
   };
 
-  // Tanpa PIN: hanya membuka kartu untuk diunduh, tidak bisa mengubah data tersimpan
+  // Hanya membuka kartu untuk diunduh, tidak bisa mengubah data tersimpan
   const openAgentCard = async (a: AgentRecord) => {
     setOpeningId(a.id);
     try {
@@ -509,20 +527,16 @@ export default function App() {
     setCity('');
     setBranch('');
     setRole('Agen');
-    setPin('');
     setPhotoFile(null);
     setPhotoUrl(PLACEHOLDER_PHOTO);
     setUniqueCode('');
-    setAccount(null);
+    setIdentity(null);
     setIsLocked(false);
     setIsCardGenerated(false);
     setCardNote(null);
-    setReopenPin('');
   };
 
   const [showReopen, setShowReopen] = useState(false);
-  const [withoutPin, setWithoutPin] = useState(false);
-  const [reopenPin, setReopenPin] = useState('');
   const [cardNote, setCardNote] = useState<string | null>(null);
   const [reopenName, setReopenName] = useState('');
   const [reopenPhone, setReopenPhone] = useState('');
@@ -534,20 +548,12 @@ export default function App() {
     setIsReopening(true);
     setReopenNote(null);
     try {
-      let row;
-      if (withoutPin) {
-        const { data, error } = await supabase.rpc('cari_kartu_agen', { p_nama: reopenName, p_no_wa: reopenPhone });
-        if (error) throw error;
-        row = data[0];
-        if (!row) {
-          setReopenNote('Kartu tidak ditemukan. Tulis nama lengkap persis seperti saat mendaftar, atau nomor ID, dan nomor WhatsApp yang didaftarkan.');
-          return;
-        }
-      } else {
-        const { data, error } = await supabase.rpc('masuk_agen', { p_no_wa: reopenPhone, p_pin: reopenPin });
-        if (error) throw error;
-        checkPinResult(data.hasil);
-        row = data.agen;
+      const { data, error } = await supabase.rpc('cari_kartu_agen', { p_nama: reopenName, p_no_wa: reopenPhone });
+      if (error) throw error;
+      const row = data[0];
+      if (!row) {
+        setReopenNote('Kartu tidak ditemukan. Tulis nama lengkap persis seperti saat mendaftar, atau nomor ID, dan nomor WhatsApp yang didaftarkan.');
+        return;
       }
       const urls = await signPhotos([row]);
       await openCard({
@@ -559,8 +565,7 @@ export default function App() {
         role: row.jabatan,
         templateType: row.template,
         photo: urls.get(row.foto_path) || null,
-      }, withoutPin ? null : { phone: row.no_wa, pin: reopenPin });
-      setReopenPin('');
+      }, { name: row.kode, phone: row.no_wa });
     } catch (err) {
       setReopenNote(pesanError(err));
     } finally {
@@ -898,37 +903,21 @@ export default function App() {
   };
 
   const [agentToDelete, setAgentToDelete] = useState<string | null>(null);
-  const [pinAgent, setPinAgent] = useState<AgentRecord | null>(null);
-  const [newPin, setNewPin] = useState<string | null>(null);
-  const [isCreatingPin, setIsCreatingPin] = useState(false);
-
-  const createPin = async () => {
-    if (!pinAgent) return;
-    setIsCreatingPin(true);
-    const { data, error } = await supabase.rpc('buat_pin_agen', { p_id: pinAgent.id });
-    setIsCreatingPin(false);
-    if (error) {
-      alert(`PIN belum dibuat. ${pesanError(error)}`);
-      return;
-    }
-    setNewPin(data as string);
-  };
-
   const confirmDeleteAgent = (id: string) => {
     setAgentToDelete(id);
   };
 
   const executeDelete = async () => {
     if (!agentToDelete) return;
-    const { data, error } = await supabase.from('agen').delete().eq('id', agentToDelete).select('foto_path');
+    const { data, error } = await supabase.from('agen').delete().eq('id', agentToDelete).select('foto_path, foto_lama');
     // RLS tidak memberi error saat ditolak, hanya tidak menghapus baris apa pun
     if (error || data.length === 0) {
       alert(error ? pesanError(error) : 'Data tidak terhapus. Hanya admin yang bisa menghapus agen.');
       setAgentToDelete(null);
       return;
     }
-    const photoPath = data[0].foto_path;
-    if (photoPath) await supabase.storage.from(PHOTO_BUCKET).remove([photoPath]);
+    const photos = [data[0].foto_path, ...data[0].foto_lama].filter(Boolean);
+    if (photos.length > 0) await supabase.storage.from(PHOTO_BUCKET).remove(photos);
     setAgents((prev) => prev.filter(a => a.id !== agentToDelete));
     if (selectedAgentForView?.id === agentToDelete) {
       setSelectedAgentForView(null);
@@ -1055,22 +1044,20 @@ export default function App() {
                     className="w-full flex items-center gap-2 text-left text-sm font-semibold text-amber-400 cursor-pointer"
                   >
                     <KeyRound className="w-4 h-4 shrink-0" />
-                    Sudah terdaftar? Masuk untuk ganti foto atau unduh ulang kartu
+                    Sudah terdaftar? Ganti foto atau unduh ulang kartu
                   </button>
                 )}
                 {!isLocked && showReopen && (
                   <form onSubmit={handleReopen} className="space-y-3">
-                    {withoutPin && (
-                      <input
-                        type="text"
-                        required
-                        aria-label="Nama terdaftar atau nomor ID"
-                        placeholder="Nama terdaftar atau nomor ID"
-                        value={reopenName}
-                        onChange={(e) => setReopenName(e.target.value)}
-                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 text-sm"
-                      />
-                    )}
+                    <input
+                      type="text"
+                      required
+                      aria-label="Nama terdaftar atau nomor ID"
+                      placeholder="Nama terdaftar atau nomor ID"
+                      value={reopenName}
+                      onChange={(e) => setReopenName(e.target.value)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 text-sm"
+                    />
                     <input
                       type="tel"
                       required
@@ -1080,40 +1067,13 @@ export default function App() {
                       onChange={(e) => setReopenPhone(e.target.value)}
                       className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 text-sm"
                     />
-                    {!withoutPin && (
-                      <input
-                        type="password"
-                        required
-                        inputMode="numeric"
-                        maxLength={6}
-                        autoComplete="current-password"
-                        aria-label="PIN Anda"
-                        placeholder="PIN 6 angka"
-                        value={reopenPin}
-                        onChange={(e) => setReopenPin(e.target.value)}
-                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 text-sm"
-                      />
-                    )}
                     <button
                       type="submit"
                       disabled={isReopening}
                       className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-sm cursor-pointer disabled:opacity-50"
                     >
-                      {isReopening ? 'Memeriksa...' : withoutPin ? 'Buka Kartu Saya' : 'Masuk'}
+                      {isReopening ? 'Mencari...' : 'Buka Kartu Saya'}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setWithoutPin((v) => !v);
-                        setReopenNote(null);
-                      }}
-                      className="w-full text-xs text-slate-300 underline cursor-pointer"
-                    >
-                      {withoutPin ? 'Masuk dengan PIN' : 'Belum punya PIN atau lupa? Unduh kartu saja'}
-                    </button>
-                    {withoutPin && (
-                      <p className="text-xs text-slate-400">Untuk mengganti foto, minta PIN ke admin.</p>
-                    )}
                   </form>
                 )}
                 {(isLocked ? cardNote : reopenNote) && (
@@ -1223,31 +1183,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {!isLocked && (
-                  <div>
-                    <label htmlFor="pin-baru" className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
-                      Buat PIN 6 Angka *
-                    </label>
-                    <input
-                      id="pin-baru"
-                      type="text"
-                      required
-                      inputMode="numeric"
-                      pattern="[0-9]{6}"
-                      maxLength={6}
-                      autoComplete="off"
-                      title="PIN harus 6 angka"
-                      placeholder="Cth: 6 angka yang mudah Anda ingat"
-                      value={pin}
-                      onChange={(e) => setPin(e.target.value.replace(/[^0-9]/g, ''))}
-                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 text-sm"
-                    />
-                    <p className="text-[11px] text-slate-400 mt-1">
-                      Catat PIN ini. Anda memerlukannya untuk mengganti foto dan mengunduh kartu lagi. Data lain tidak bisa diubah setelah disimpan.
-                    </p>
-                  </div>
-                )}
-
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
                     Pilih Desain / Template
@@ -1300,7 +1235,7 @@ export default function App() {
                 </div>
 
                 <p className="text-[11px] text-slate-400">
-                  Setelah diaktifkan admin, nama, foto, nomor WhatsApp, dan kota Anda tampil di Direktori Agen yang bisa dilihat semua orang.
+                  Selain foto, data tidak bisa diubah setelah disimpan. Setelah diaktifkan admin, nama, foto, nomor WhatsApp, dan kota Anda tampil di Direktori Agen yang bisa dilihat semua orang.
                 </p>
 
                 {!isLocked && (
@@ -1798,6 +1733,16 @@ export default function App() {
                               <div>
                                 <div className="font-bold text-white">{a.fullName}</div>
                                 <div className="text-[10px] text-slate-400">{a.tagline}</div>
+                                {!!a.oldPhotos?.length && (
+                                  <button
+                                    type="button"
+                                    onClick={() => restorePhoto(a)}
+                                    disabled={photoBusyId !== null}
+                                    className="text-[11px] text-amber-400 underline cursor-pointer disabled:opacity-50"
+                                  >
+                                    Kembalikan foto sebelumnya
+                                  </button>
+                                )}
                               </div>
                             </td>
                             <td className="p-4 font-mono font-bold text-amber-400">{a.uniqueCode}</td>
@@ -1825,17 +1770,6 @@ export default function App() {
                                 title="Buka Kartu Agen"
                               >
                                 <Download className="w-4 h-4" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setNewPin(null);
-                                  setPinAgent(a);
-                                }}
-                                className="p-2.5 mr-2 bg-amber-500/20 hover:bg-amber-500/40 text-amber-300 rounded-xl transition cursor-pointer shadow-md active:scale-95"
-                                title="Buat PIN Agen"
-                              >
-                                <KeyRound className="w-4 h-4" />
                               </button>
                               <button
                                 type="button"
@@ -1917,58 +1851,6 @@ export default function App() {
       </main>
 
       {/* Delete Confirmation Modal */}
-      {pinAgent && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div role="dialog" aria-label="PIN agen" className="bg-slate-800 border border-slate-700 rounded-3xl p-6 max-w-sm w-full shadow-2xl text-center space-y-4">
-            <div className="w-12 h-12 bg-amber-500/20 text-amber-400 rounded-2xl flex items-center justify-center mx-auto">
-              <KeyRound className="w-6 h-6" />
-            </div>
-            <h3 className="text-lg font-bold text-white">PIN untuk {pinAgent.fullName}</h3>
-            {newPin ? (
-              <>
-                <p className="text-3xl font-mono font-black text-amber-400 tracking-widest">{newPin}</p>
-                <p className="text-xs text-slate-300">PIN ini hanya tampil sekali. Kirim ke nomor WhatsApp yang terdaftar.</p>
-              </>
-            ) : (
-              <p className="text-xs text-slate-300">Buat PIN baru untuk agen ini? Jika sudah punya PIN, PIN lamanya tidak berlaku lagi.</p>
-            )}
-            <div className="flex gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setPinAgent(null);
-                  setNewPin(null);
-                }}
-                className="flex-1 py-2.5 bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-xl text-xs font-bold transition cursor-pointer"
-              >
-                {newPin ? 'Tutup' : 'Batal'}
-              </button>
-              {newPin ? (
-                <a
-                  href={`https://wa.me/${pinAgent.phone.replace(/^0/, '62')}?text=${encodeURIComponent(
-                    `Assalamu'alaikum ${pinAgent.fullName}, PIN akun agen UmrahBISA Anda adalah ${newPin}. Buka ${window.location.origin}, tekan "Sudah terdaftar?", lalu masuk dengan nomor WhatsApp ini dan PIN tersebut untuk mengganti foto atau mengunduh kartu. Jangan berikan PIN ini kepada siapa pun.`
-                  )}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition"
-                >
-                  Kirim lewat WA
-                </a>
-              ) : (
-                <button
-                  type="button"
-                  onClick={createPin}
-                  disabled={isCreatingPin}
-                  className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition cursor-pointer disabled:opacity-50"
-                >
-                  {isCreatingPin ? 'Membuat...' : 'Buat PIN'}
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
       {agentToDelete && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-slate-800 border border-slate-700 rounded-3xl p-6 max-w-sm w-full shadow-2xl text-center space-y-4">
