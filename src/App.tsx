@@ -52,12 +52,15 @@ const PLACEHOLDER_PHOTO =
   'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="150" height="150" viewBox="0 0 24 24" fill="none" stroke="%23047857" stroke-width="1.5"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/></svg>';
 const PHOTO_BUCKET = 'foto-agen';
 const PAGE_SIZE = 500;
+const OLD_AGENTS_KEY = 'umrahbisa_agents_db';
+const UPLOADED_KEY = 'umrahbisa_agents_uploaded';
 
-/** Data agen versi lama yang hanya tersimpan di browser ini (dua contoh bawaan tidak dihitung). */
+/** Data agen versi lama di browser ini yang belum diunggah (dua contoh bawaan tidak dihitung). */
 function readOldLocalAgents(): AgentRecord[] {
   try {
-    const saved = JSON.parse(localStorage.getItem('umrahbisa_agents_db') || '[]') as AgentRecord[];
-    return saved.filter((a) => a.id !== '1' && a.id !== '2');
+    const saved = JSON.parse(localStorage.getItem(OLD_AGENTS_KEY) || '[]') as AgentRecord[];
+    const uploaded = JSON.parse(localStorage.getItem(UPLOADED_KEY) || '[]') as string[];
+    return saved.filter((a) => a.id !== '1' && a.id !== '2' && !uploaded.includes(a.id));
   } catch {
     return [];
   }
@@ -107,7 +110,8 @@ async function fetchAgents(): Promise<AgentRecord[]> {
 export default function App() {
   const [activeTab, setActiveTab] = useState<'generator' | 'directory' | 'admin' | 'guide'>('generator');
   const [agents, setAgents] = useState<AgentRecord[]>([]);
-  const [oldLocalAgents] = useState(readOldLocalAgents);
+  const [oldLocalAgents, setOldLocalAgents] = useState(readOldLocalAgents);
+  const [isUploadingOld, setIsUploadingOld] = useState(false);
 
   // Form state
   const [fullName, setFullName] = useState('');
@@ -226,14 +230,18 @@ export default function App() {
       let kode = registeredRef.current?.key === key ? registeredRef.current.kode : null;
       let photoNote = '';
       if (!kode) {
-        const { data, error } = await supabase.rpc('daftar_agen', {
-          p_nama: fullName,
-          p_no_wa: phone,
-          p_kota: city,
-          p_perwakilan: branch || null,
-          p_jabatan: role,
-          p_template: templateType,
-        });
+        const register = () =>
+          supabase.rpc('daftar_agen', {
+            p_nama: fullName,
+            p_no_wa: phone,
+            p_kota: city,
+            p_perwakilan: branch || null,
+            p_jabatan: role,
+            p_template: templateType,
+          });
+        let { data, error } = await register();
+        // Nomor urut bisa sudah dipakai agen lama yang diunggah; percobaan berikutnya mendapat nomor baru
+        for (let i = 0; i < 20 && error?.code === '23505'; i++) ({ data, error } = await register());
         if (error) throw error;
         kode = data as string;
         registeredRef.current = { key, kode };
@@ -514,6 +522,58 @@ export default function App() {
     }
   };
 
+  // Pindahkan data agen lama dari browser ini ke database. Data di browser tidak dihapus, hanya ditandai.
+  const uploadOldAgents = async () => {
+    setIsUploadingOld(true);
+    const problems: string[] = [];
+    let saved = 0;
+    for (const old of oldLocalAgents) {
+      try {
+        const row = {
+          nama_lengkap: old.fullName.trim(),
+          no_wa: old.phone.replace(/[^0-9]/g, '').replace(/^62/, '0'),
+          kota: old.city.trim(),
+          perwakilan: old.branch?.trim() || null,
+          jabatan: old.role === 'Kantor Perwakilan Agen' ? old.role : 'Agen',
+          template: old.templateType,
+          dibuat_pada: old.createdAt,
+        };
+        // Nomor ID lama dipertahankan supaya cocok dengan kartu yang sudah dibagikan
+        let result = await supabase.from('agen').insert({ ...row, kode: old.uniqueCode }).select('kode').single();
+        for (let i = 0; i < 20 && result.error?.code === '23505'; i++) {
+          result = await supabase.from('agen').insert(row).select('kode').single();
+        }
+        if (result.error) throw result.error;
+        const kode = result.data.kode as string;
+        saved += 1;
+        const uploaded = JSON.parse(localStorage.getItem(UPLOADED_KEY) || '[]') as string[];
+        localStorage.setItem(UPLOADED_KEY, JSON.stringify([...uploaded, old.id]));
+        if (kode !== old.uniqueCode) {
+          problems.push(`${old.fullName}: nomor ${old.uniqueCode} sudah dipakai, nomor barunya ${kode}.`);
+        }
+        const type = old.photoUrl.match(/^data:(image\/(?:jpeg|png));base64,/)?.[1];
+        if (type) {
+          try {
+            const blob = await (await fetch(old.photoUrl)).blob();
+            await uploadPhoto(kode, new File([blob], kode, { type }));
+          } catch (err) {
+            problems.push(`${old.fullName}: data masuk, tetapi foto gagal diunggah. ${pesanError(err)}`);
+          }
+        }
+      } catch (err) {
+        problems.push(`${old.fullName}: belum masuk. ${pesanError(err)}`);
+      }
+    }
+    setOldLocalAgents(readOldLocalAgents());
+    try {
+      setAgents(await fetchAgents());
+    } catch (err) {
+      problems.push(`Daftar agen gagal dimuat ulang. ${pesanError(err)}`);
+    }
+    setIsUploadingOld(false);
+    alert([`${saved} data agen masuk ke database.`, ...problems].join('\n'));
+  };
+
   const changeStatus = async (id: string, status: AgentRecord['status']) => {
     const { error } = await supabase.from('agen').update({ status }).eq('id', id);
     if (error) {
@@ -523,9 +583,9 @@ export default function App() {
     setAgents((prev) => prev.map((a) => (a.id === id ? { ...a, status } : a)));
   };
 
-  const exportToCSV = (list: AgentRecord[]) => {
+  const exportToCSV = () => {
     const headers = ['ID,Kode Agen,Nama Lengkap,No WhatsApp,Kota,Perwakilan,Jabatan,Tagline,Tanggal Terdaftar\n'];
-    const rows = list.map(a => 
+    const rows = agents.map(a => 
       `"${a.id}","${a.uniqueCode}","${a.fullName}","${a.phone}","${a.city}","${a.branch}","${a.role}","${a.tagline}","${new Date(a.createdAt).toLocaleDateString('id-ID')}"`
     );
     const csvContent = 'data:text/csv;charset=utf-8,' + headers.concat(rows).join('\n');
@@ -1203,7 +1263,7 @@ export default function App() {
                       <p className="text-xs text-slate-400 font-semibold uppercase">Aksi Cepat</p>
                       <div className="flex gap-2 mt-2">
                         <button
-                          onClick={() => exportToCSV(agents)}
+                          onClick={exportToCSV}
                           className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center gap-1 shadow"
                         >
                           <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -1224,10 +1284,11 @@ export default function App() {
                   <div className="bg-amber-400/10 border border-amber-400/40 rounded-2xl p-4 text-xs text-amber-100 flex flex-wrap items-center justify-between gap-3">
                     <span>Ada {oldLocalAgents.length} data agen versi lama yang hanya tersimpan di browser ini dan belum masuk database.</span>
                     <button
-                      onClick={() => exportToCSV(oldLocalAgents)}
-                      className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl font-bold"
+                      onClick={uploadOldAgents}
+                      disabled={isUploadingOld}
+                      className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl font-bold disabled:opacity-50"
                     >
-                      Unduh data lama (CSV)
+                      {isUploadingOld ? 'Mengunggah...' : `Unggah ${oldLocalAgents.length} data ke database`}
                     </button>
                   </div>
                 )}
