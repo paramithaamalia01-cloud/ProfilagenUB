@@ -107,9 +107,50 @@ async function fetchAgents(): Promise<AgentRecord[]> {
   }
 }
 
+/** Direktori untuk umum: database hanya mengirim agen aktif, tanpa foto dan status. */
+async function fetchPublicAgents(): Promise<AgentRecord[]> {
+  const agents: AgentRecord[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await supabase
+      .rpc('direktori_agen')
+      .order('nama_lengkap')
+      .order('kode')
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) throw error;
+    const rows = data as {
+      kode: string;
+      nama_lengkap: string;
+      no_wa: string;
+      kota: string;
+      perwakilan: string | null;
+      jabatan: string;
+      tagline: string;
+      dibuat_pada: string;
+    }[];
+    for (const row of rows) {
+      agents.push({
+        id: row.kode,
+        uniqueCode: row.kode,
+        fullName: row.nama_lengkap,
+        phone: row.no_wa,
+        city: row.kota,
+        branch: row.perwakilan || '-',
+        role: row.jabatan,
+        tagline: row.tagline,
+        photoUrl: PLACEHOLDER_PHOTO,
+        templateType: 'idcard',
+        createdAt: row.dibuat_pada,
+      });
+    }
+    if (rows.length < PAGE_SIZE) return agents;
+  }
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<'generator' | 'directory' | 'admin' | 'guide'>('generator');
   const [agents, setAgents] = useState<AgentRecord[]>([]);
+  const [publicAgents, setPublicAgents] = useState<AgentRecord[]>([]);
+  const [directoryState, setDirectoryState] = useState<'memuat' | 'siap' | 'gagal'>('memuat');
   const [oldLocalAgents, setOldLocalAgents] = useState(readOldLocalAgents);
   const [isUploadingOld, setIsUploadingOld] = useState(false);
 
@@ -187,6 +228,24 @@ export default function App() {
       cancelled = true;
     };
   }, [staffId]);
+
+  // Pengunjung tanpa login melihat direktori publik; dimuat ulang setiap kali tab dibuka
+  useEffect(() => {
+    if (activeTab !== 'directory' || isAdminLoggedIn) return;
+    let cancelled = false;
+    fetchPublicAgents()
+      .then((list) => {
+        if (cancelled) return;
+        setPublicAgents(list);
+        setDirectoryState('siap');
+      })
+      .catch(() => {
+        if (!cancelled) setDirectoryState('gagal');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, isAdminLoggedIn]);
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -622,7 +681,7 @@ export default function App() {
     setAgentToDelete(null);
   };
 
-  const filteredAgents = agents.filter(a => 
+  const filteredAgents = (isAdminLoggedIn ? agents : publicAgents).filter(a => 
     a.fullName.toLowerCase().includes(searchTerm.toLowerCase()) ||
     a.uniqueCode.toLowerCase().includes(searchTerm.toLowerCase()) ||
     a.phone.includes(searchTerm) ||
@@ -863,6 +922,10 @@ export default function App() {
                   </div>
                 </div>
 
+                <p className="text-[11px] text-slate-400">
+                  Setelah diaktifkan admin, nama, nomor WhatsApp, dan kota Anda tampil di Direktori Agen yang bisa dilihat semua orang.
+                </p>
+
                 <button
                   type="submit"
                   disabled={isSaving}
@@ -1076,7 +1139,7 @@ export default function App() {
                   </div>
 
                   <p className="text-xs text-slate-400 text-center mt-4">
-                    💡 Tip: Data Anda otomatis masuk ke Database Privat Perusahaan setelah diklik tombol simpan.
+                    💡 Data Anda tersimpan di database perusahaan. Setelah diaktifkan, nama, nomor WhatsApp, dan kota Anda tampil di Direktori Agen untuk umum.
                   </p>
                 </div>
               )}
@@ -1177,7 +1240,11 @@ export default function App() {
               {filteredAgents.length === 0 && (
                 <div className="col-span-full py-12 text-center text-slate-400">
                   <User className="w-12 h-12 mx-auto mb-3 opacity-40" />
-                  <p>{isAdminLoggedIn ? 'Tidak ada agen yang ditemukan.' : 'Masuk sebagai staf di menu Database Admin untuk melihat daftar agen.'}</p>
+                  <p>{isAdminLoggedIn || directoryState === 'siap'
+                    ? 'Tidak ada agen yang ditemukan.'
+                    : directoryState === 'gagal'
+                    ? 'Direktori gagal dimuat. Periksa koneksi internet, lalu buka tab ini lagi.'
+                    : 'Memuat direktori...'}</p>
                 </div>
               )}
             </div>
@@ -1194,7 +1261,7 @@ export default function App() {
                 </div>
                 <h2 className="text-xl font-bold text-white mb-2">Database Privat Manajemen (100% Terenkripsi)</h2>
                 <p className="text-xs text-slate-300 mb-6 leading-relaxed">
-                  Area khusus manajemen PT. Alzam Mandiri Wisata. <strong className="text-amber-400">Data bersifat privat dan tidak dapat dilihat oleh user/pengunjung manapun</strong> tanpa akun staf yang sudah diaktifkan.
+                  Area khusus manajemen PT. Alzam Mandiri Wisata. <strong className="text-amber-400">Data lengkap agen hanya bisa dibuka dan diubah dengan akun staf</strong> yang sudah diaktifkan.
                 </p>
 
                 <form onSubmit={handleAdminLogin} className="space-y-4">
@@ -1420,7 +1487,7 @@ export default function App() {
                 <div className="space-y-3">
                   <h3 className="font-bold text-white text-base">🔒 Keamanan & Database Privat</h3>
                   <p className="text-xs text-slate-300">
-                    Seluruh data agen yang diinput melalui aplikasi ini tersimpan secara aman di database privat perusahaan yang hanya dapat diakses oleh manajemen pusat PT. Alzam Mandiri Wisata melalui akun staf.
+                    Seluruh data agen yang diinput melalui aplikasi ini tersimpan di database perusahaan. Setelah agen diaktifkan, nama, nomor ID, nomor WhatsApp, kota, cabang, dan jabatannya tampil di Direktori Agen yang bisa dilihat semua orang. Data lainnya dan perubahan data hanya bisa diakses manajemen melalui akun staf.
                   </p>
                 </div>
               </div>
