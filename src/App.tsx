@@ -100,6 +100,38 @@ async function shrinkPhoto(file: Blob): Promise<Blob> {
   );
 }
 
+const toDataUrl = (blob: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+
+function checkPinResult(result: string) {
+  if (result === 'ok') return;
+  if (result === 'terkunci') throw new Error('PIN salah 5 kali. Coba lagi 15 menit lagi.');
+  if (result === 'salah') throw new Error('Nomor WhatsApp atau PIN salah. Jika belum punya PIN, minta ke admin.');
+  throw new Error('Unggahan foto belum selesai.');
+}
+
+/** Ganti foto milik agen sendiri: pesan path acak dengan PIN, unggah, lalu pasang. */
+async function saveOwnPhoto(account: { phone: string; pin: string }, file: Blob) {
+  const photo = await shrinkPhoto(file);
+  const photoId = crypto.randomUUID();
+  const login = { p_no_wa: account.phone, p_pin: account.pin };
+  const reserved = await supabase.rpc('siapkan_foto_agen', { ...login, p_foto: photoId });
+  if (reserved.error) throw reserved.error;
+  checkPinResult(reserved.data);
+  const { error } = await supabase.storage
+    .from(PHOTO_BUCKET)
+    .upload(`pendaftar/${photoId}.jpg`, photo, { contentType: 'image/jpeg' });
+  if (error) throw error;
+  const done = await supabase.rpc('pasang_foto_agen', login);
+  if (done.error) throw done.error;
+  checkPinResult(done.data);
+}
+
 async function fetchAgents(): Promise<AgentRecord[]> {
   const agents: AgentRecord[] = [];
   for (let from = 0; ; from += PAGE_SIZE) {
@@ -193,7 +225,11 @@ export default function App() {
   const [photoUrl, setPhotoUrl] = useState(PLACEHOLDER_PHOTO);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const registeredRef = useRef<{ key: string; kode: string; pendingPhoto: string | null } | null>(null);
+  const [pin, setPin] = useState('');
+  // Setelah terdaftar atau masuk, data terkunci. PIN hanya disimpan di memori halaman ini.
+  const [isLocked, setIsLocked] = useState(false);
+  const [account, setAccount] = useState<{ phone: string; pin: string } | null>(null);
+  const [isSavingPhoto, setIsSavingPhoto] = useState(false);
   const [templateType, setTemplateType] = useState<'idcard' | 'twibbon' | 'square' | 'banner'>('idcard');
   const [isCardGenerated, setIsCardGenerated] = useState(false);
 
@@ -275,26 +311,37 @@ export default function App() {
     };
   }, [activeTab, isAdminLoggedIn]);
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      if (!isValidPhoto(file)) {
-        alert('Foto harus JPG atau PNG dengan ukuran maksimal 5MB.');
-        e.target.value = '';
-        return;
-      }
-      setPhotoFile(file);
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setPhotoUrl(reader.result as string);
-      };
-      reader.readAsDataURL(file);
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.target;
+    const file = input.files?.[0];
+    if (!file) return;
+    if (!isValidPhoto(file)) {
+      alert('Foto harus JPG atau PNG dengan ukuran maksimal 5MB.');
+      input.value = '';
+      return;
     }
+    if (account) {
+      setIsSavingPhoto(true);
+      setCardNote(null);
+      try {
+        await saveOwnPhoto(account, file);
+        setPhotoUrl(await toDataUrl(file));
+        setCardNote('Foto baru tersimpan. Unduh lagi kartu Anda supaya memakai foto ini.');
+      } catch (err) {
+        setCardNote(`Foto belum tersimpan, silakan pilih lagi. ${pesanError(err)}`);
+      } finally {
+        input.value = '';
+        setIsSavingPhoto(false);
+      }
+      return;
+    }
+    setPhotoFile(file);
+    setPhotoUrl(await toDataUrl(file));
   };
 
   // Ganti foto agen yang sudah terdaftar, khusus staf
   const uploadPhoto = async (kode: string, file: File) => {
-    const path = `${kode}-${Date.now()}.jpg`;
+    const path = `pendaftar/${crypto.randomUUID()}.jpg`;
     const { error: uploadError } = await supabase.storage
       .from(PHOTO_BUCKET)
       .upload(path, await shrinkPhoto(file), { contentType: 'image/jpeg' });
@@ -326,48 +373,45 @@ export default function App() {
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLocked) return;
     if (!fullName || !phone || !city) {
       alert('Mohon lengkapi Nama Lengkap, No. WhatsApp, dan Kota/Domisili!');
+      return;
+    }
+    if (!/^[0-9]{6}$/.test(pin)) {
+      alert('PIN harus 6 angka.');
       return;
     }
 
     setIsSaving(true);
     try {
-      // Klik ulang dengan data yang sama tidak mendaftarkan agen dua kali
-      const key = JSON.stringify([fullName, phone, city, branch, role]);
-      let registered = registeredRef.current?.key === key ? registeredRef.current : null;
       let photoNote = '';
-      if (!registered) {
-        const photoId = photoFile ? crypto.randomUUID() : null;
-        const register = () =>
-          supabase.rpc('daftar_agen_berfoto', {
-            p_nama: fullName,
-            p_no_wa: phone,
-            p_kota: city,
-            p_perwakilan: branch || null,
-            p_jabatan: role,
-            p_template: templateType,
-            p_foto: photoId,
-          });
-        let { data, error } = await register();
-        // Nomor acak bisa sudah dipakai; percobaan berikutnya mendapat nomor baru
-        for (let i = 0; i < 20 && error?.code === '23505'; i++) ({ data, error } = await register());
-        if (error) throw error;
-        registered = { key, kode: data as string, pendingPhoto: photoId && `pendaftar/${photoId}.jpg` };
-        registeredRef.current = registered;
-      }
-      const kode = registered.kode;
-      // Database hanya menerima foto di path acak yang dicatat saat mendaftar. Klik ulang mencoba lagi bila gagal.
-      if (registered.pendingPhoto && photoFile) {
+      const register = () =>
+        supabase.rpc('daftar_agen_akun', {
+          p_nama: fullName,
+          p_no_wa: phone,
+          p_kota: city,
+          p_perwakilan: branch || null,
+          p_jabatan: role,
+          p_template: templateType,
+          p_pin: pin,
+        });
+      let { data, error } = await register();
+      // Nomor acak bisa sudah dipakai; percobaan berikutnya mendapat nomor baru
+      for (let i = 0; i < 20 && error?.code === '23505'; i++) ({ data, error } = await register());
+      if (error) throw error;
+      const kode = data as string;
+      // Mulai dari sini data terkunci, jadi klik ulang tidak mendaftar dua kali
+      const newAccount = { phone, pin };
+      setAccount(newAccount);
+      setIsLocked(true);
+      setPin('');
+      setCardNote(null);
+      if (photoFile) {
         try {
-          const { error } = await supabase.storage
-            .from(PHOTO_BUCKET)
-            .upload(registered.pendingPhoto, await shrinkPhoto(photoFile), { contentType: 'image/jpeg' });
-          // Sudah ada berarti unggahan sebelumnya sebenarnya berhasil
-          if (error && !/already exists/i.test(error.message)) throw error;
-          registered.pendingPhoto = null;
+          await saveOwnPhoto(newAccount, photoFile);
         } catch (err) {
-          photoNote = ` Namun fotonya belum tersimpan, silakan klik tombol ini sekali lagi. ${pesanError(err)}`;
+          photoNote = ` Namun fotonya belum tersimpan, silakan pilih fotonya lagi. ${pesanError(err)}`;
         }
       }
       if (isAdminLoggedIn) {
@@ -384,7 +428,7 @@ export default function App() {
         spread: 70,
         origin: { y: 0.6 }
       });
-      alert(`Berhasil! Data agen tersimpan di database dengan nomor ID ${kode}.${photoNote}`);
+      alert(`Berhasil! Data agen tersimpan di database dengan nomor ID ${kode}. Simpan PIN Anda untuk mengganti foto atau mengunduh kartu lagi.${photoNote}`);
     } catch (err) {
       alert(`Data agen belum tersimpan. ${pesanError(err)}`);
     } finally {
@@ -402,19 +446,13 @@ export default function App() {
     role: string;
     templateType: AgentRecord['templateType'];
     photo: string | null;
-  }) => {
+  }, login: { phone: string; pin: string } | null) => {
     let photo = PLACEHOLDER_PHOTO;
     if (agent.photo) {
       try {
         const response = await fetch(agent.photo);
         if (response.ok) {
-          const blob = await response.blob();
-          photo = await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result as string);
-            reader.onerror = () => reject(reader.error);
-            reader.readAsDataURL(blob);
-          });
+          photo = await toDataUrl(await response.blob());
         }
       } catch {
         // Kartu tetap dibuka; foto bisa dipilih lagi di formulir
@@ -429,23 +467,42 @@ export default function App() {
     setPhotoFile(null);
     setPhotoUrl(photo);
     setUniqueCode(agent.kode);
-    // Tombol simpan tidak mendaftarkan agen ini sekali lagi
-    registeredRef.current = {
-      key: JSON.stringify([agent.fullName, agent.phone, agent.city, agent.branch, agent.role]),
-      kode: agent.kode,
-      pendingPhoto: null,
-    };
+    setPin('');
+    setAccount(login);
+    setIsLocked(true);
     setIsCardGenerated(true);
     setActiveTab('generator');
-    setReopenNote(
+    setCardNote(
       `Kartu ${agent.kode} sudah terbuka. Pilih desain, lalu unduh PNG atau PDF, dan ulangi untuk desain lain.` +
-        (photo === PLACEHOLDER_PHOTO
-          ? ' Fotonya belum tersedia, jadi pilih lagi di formulir. Foto itu hanya dipakai di kartu, tidak disimpan ke direktori.'
+        (login
+          ? ' Anda juga bisa mengganti foto di bawah.'
+          : photo === PLACEHOLDER_PHOTO
+          ? ' Fotonya belum tersedia, jadi pilih lagi di bawah. Tanpa PIN, foto itu hanya dipakai di kartu dan tidak disimpan.'
           : '')
     );
   };
 
+  const closeCard = () => {
+    setFullName('');
+    setPhone('');
+    setCity('');
+    setBranch('');
+    setRole('Agen');
+    setPin('');
+    setPhotoFile(null);
+    setPhotoUrl(PLACEHOLDER_PHOTO);
+    setUniqueCode('');
+    setAccount(null);
+    setIsLocked(false);
+    setIsCardGenerated(false);
+    setCardNote(null);
+    setReopenPin('');
+  };
+
   const [showReopen, setShowReopen] = useState(false);
+  const [withoutPin, setWithoutPin] = useState(false);
+  const [reopenPin, setReopenPin] = useState('');
+  const [cardNote, setCardNote] = useState<string | null>(null);
   const [reopenName, setReopenName] = useState('');
   const [reopenPhone, setReopenPhone] = useState('');
   const [reopenNote, setReopenNote] = useState<string | null>(null);
@@ -456,12 +513,20 @@ export default function App() {
     setIsReopening(true);
     setReopenNote(null);
     try {
-      const { data, error } = await supabase.rpc('cari_kartu_agen', { p_nama: reopenName, p_no_wa: reopenPhone });
-      if (error) throw error;
-      const row = data[0];
-      if (!row) {
-        setReopenNote('Kartu tidak ditemukan. Tulis nama lengkap persis seperti saat mendaftar, atau nomor ID, dan nomor WhatsApp yang didaftarkan.');
-        return;
+      let row;
+      if (withoutPin) {
+        const { data, error } = await supabase.rpc('cari_kartu_agen', { p_nama: reopenName, p_no_wa: reopenPhone });
+        if (error) throw error;
+        row = data[0];
+        if (!row) {
+          setReopenNote('Kartu tidak ditemukan. Tulis nama lengkap persis seperti saat mendaftar, atau nomor ID, dan nomor WhatsApp yang didaftarkan.');
+          return;
+        }
+      } else {
+        const { data, error } = await supabase.rpc('masuk_agen', { p_no_wa: reopenPhone, p_pin: reopenPin });
+        if (error) throw error;
+        checkPinResult(data.hasil);
+        row = data.agen;
       }
       const urls = await signPhotos([row]);
       await openCard({
@@ -473,9 +538,10 @@ export default function App() {
         role: row.jabatan,
         templateType: row.template,
         photo: urls.get(row.foto_path) || null,
-      });
+      }, withoutPin ? null : { phone: row.no_wa, pin: reopenPin });
+      setReopenPin('');
     } catch (err) {
-      setReopenNote(`Kartu belum bisa dibuka. ${pesanError(err)}`);
+      setReopenNote(pesanError(err));
     } finally {
       setIsReopening(false);
     }
@@ -811,6 +877,21 @@ export default function App() {
   };
 
   const [agentToDelete, setAgentToDelete] = useState<string | null>(null);
+  const [pinAgent, setPinAgent] = useState<AgentRecord | null>(null);
+  const [newPin, setNewPin] = useState<string | null>(null);
+  const [isCreatingPin, setIsCreatingPin] = useState(false);
+
+  const createPin = async () => {
+    if (!pinAgent) return;
+    setIsCreatingPin(true);
+    const { data, error } = await supabase.rpc('buat_pin_agen', { p_id: pinAgent.id });
+    setIsCreatingPin(false);
+    if (error) {
+      alert(`PIN belum dibuat. ${pesanError(error)}`);
+      return;
+    }
+    setNewPin(data as string);
+  };
 
   const confirmDeleteAgent = (id: string) => {
     setAgentToDelete(id);
@@ -930,26 +1011,45 @@ export default function App() {
               </div>
 
               <div className="mb-6 bg-slate-900/60 border border-slate-700 rounded-2xl p-4 space-y-3">
-                <button
-                  type="button"
-                  aria-expanded={showReopen}
-                  onClick={() => setShowReopen((v) => !v)}
-                  className="w-full flex items-center gap-2 text-left text-sm font-semibold text-amber-400 cursor-pointer"
-                >
-                  <Download className="w-4 h-4 shrink-0" />
-                  Sudah terdaftar? Unduh ulang kartu Anda
-                </button>
-                {showReopen && (
+                {isLocked ? (
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="flex items-center gap-2 text-sm font-semibold text-emerald-300">
+                      <Lock className="w-4 h-4 shrink-0" />
+                      Data terkunci
+                    </span>
+                    <button
+                      type="button"
+                      onClick={closeCard}
+                      disabled={isSavingPhoto || isSaving}
+                      className="px-3 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      Selesai
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    aria-expanded={showReopen}
+                    onClick={() => setShowReopen((v) => !v)}
+                    className="w-full flex items-center gap-2 text-left text-sm font-semibold text-amber-400 cursor-pointer"
+                  >
+                    <KeyRound className="w-4 h-4 shrink-0" />
+                    Sudah terdaftar? Masuk untuk ganti foto atau unduh ulang kartu
+                  </button>
+                )}
+                {!isLocked && showReopen && (
                   <form onSubmit={handleReopen} className="space-y-3">
-                    <input
-                      type="text"
-                      required
-                      aria-label="Nama terdaftar atau nomor ID"
-                      placeholder="Nama terdaftar atau nomor ID"
-                      value={reopenName}
-                      onChange={(e) => setReopenName(e.target.value)}
-                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 text-sm"
-                    />
+                    {withoutPin && (
+                      <input
+                        type="text"
+                        required
+                        aria-label="Nama terdaftar atau nomor ID"
+                        placeholder="Nama terdaftar atau nomor ID"
+                        value={reopenName}
+                        onChange={(e) => setReopenName(e.target.value)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 text-sm"
+                      />
+                    )}
                     <input
                       type="tel"
                       required
@@ -959,16 +1059,45 @@ export default function App() {
                       onChange={(e) => setReopenPhone(e.target.value)}
                       className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 text-sm"
                     />
+                    {!withoutPin && (
+                      <input
+                        type="password"
+                        required
+                        inputMode="numeric"
+                        maxLength={6}
+                        autoComplete="current-password"
+                        aria-label="PIN Anda"
+                        placeholder="PIN 6 angka"
+                        value={reopenPin}
+                        onChange={(e) => setReopenPin(e.target.value)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 text-sm"
+                      />
+                    )}
                     <button
                       type="submit"
                       disabled={isReopening}
                       className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-sm cursor-pointer disabled:opacity-50"
                     >
-                      {isReopening ? 'Mencari...' : 'Buka Kartu Saya'}
+                      {isReopening ? 'Memeriksa...' : withoutPin ? 'Buka Kartu Saya' : 'Masuk'}
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWithoutPin((v) => !v);
+                        setReopenNote(null);
+                      }}
+                      className="w-full text-xs text-slate-300 underline cursor-pointer"
+                    >
+                      {withoutPin ? 'Masuk dengan PIN' : 'Belum punya PIN atau lupa? Unduh kartu saja'}
+                    </button>
+                    {withoutPin && (
+                      <p className="text-xs text-slate-400">Untuk mengganti foto, minta PIN ke admin.</p>
+                    )}
                   </form>
                 )}
-                {reopenNote && <p role="status" className="text-xs text-slate-300 leading-relaxed">{reopenNote}</p>}
+                {(isLocked ? cardNote : reopenNote) && (
+                  <p role="status" className="text-xs text-slate-300 leading-relaxed">{isLocked ? cardNote : reopenNote}</p>
+                )}
               </div>
 
               <form onSubmit={handleGenerate} className="space-y-5">
@@ -980,9 +1109,10 @@ export default function App() {
                     type="text"
                     required
                     placeholder="Cth: H. Ahmad Fauzi, Lc."
+                    readOnly={isLocked}
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all text-sm"
+                    className="w-full read-only:opacity-60 bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all text-sm"
                   />
                 </div>
 
@@ -1008,9 +1138,10 @@ export default function App() {
                       type="tel"
                       required
                       placeholder="Cth: 08123456789"
+                      readOnly={isLocked}
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 text-sm"
+                      className="w-full read-only:opacity-60 bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 text-sm"
                     />
                   </div>
                 </div>
@@ -1024,9 +1155,10 @@ export default function App() {
                       type="text"
                       required
                       placeholder="Cth: Jakarta Selatan"
+                      readOnly={isLocked}
                       value={city}
                       onChange={(e) => setCity(e.target.value)}
-                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 text-sm"
+                      className="w-full read-only:opacity-60 bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 text-sm"
                     />
                   </div>
 
@@ -1036,10 +1168,11 @@ export default function App() {
                     </label>
                     <input
                       type="text"
-                      placeholder="Cth: Perwakilan Utama Jakarta"
+                      placeholder={isLocked ? '-' : 'Cth: Perwakilan Utama Jakarta'}
+                      readOnly={isLocked}
                       value={branch}
                       onChange={(e) => setBranch(e.target.value)}
-                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 text-sm"
+                      className="w-full read-only:opacity-60 bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 text-sm"
                     />
                   </div>
                 </div>
@@ -1049,6 +1182,7 @@ export default function App() {
                     Jabatan / Posisi *
                   </label>
                   <select
+                    disabled={isLocked}
                     value={role}
                     onChange={(e) => setRole(e.target.value)}
                     className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 text-sm font-bold"
@@ -1067,6 +1201,31 @@ export default function App() {
                     <span className="text-[10px] bg-emerald-600/30 text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-500/30">Terkunci</span>
                   </div>
                 </div>
+
+                {!isLocked && (
+                  <div>
+                    <label htmlFor="pin-baru" className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+                      Buat PIN 6 Angka *
+                    </label>
+                    <input
+                      id="pin-baru"
+                      type="text"
+                      required
+                      inputMode="numeric"
+                      pattern="[0-9]{6}"
+                      maxLength={6}
+                      autoComplete="off"
+                      title="PIN harus 6 angka"
+                      placeholder="Cth: 6 angka yang mudah Anda ingat"
+                      value={pin}
+                      onChange={(e) => setPin(e.target.value.replace(/[^0-9]/g, ''))}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 text-sm"
+                    />
+                    <p className="text-[11px] text-slate-400 mt-1">
+                      Catat PIN ini. Anda memerlukannya untuk mengganti foto dan mengunduh kartu lagi. Data lain tidak bisa diubah setelah disimpan.
+                    </p>
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
@@ -1109,10 +1268,12 @@ export default function App() {
                       <input
                         type="file"
                         accept="image/jpeg,image/png"
+                        aria-label="Foto agen"
+                        disabled={isSavingPhoto || isSaving}
                         onChange={handleImageUpload}
                         className="w-full text-xs text-slate-400 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-emerald-600 file:text-white hover:file:bg-emerald-500 cursor-pointer"
                       />
-                      <p className="text-[10px] text-slate-400 mt-1">Format JPG/PNG maks 5MB. Gunakan foto formal/semi-formal.</p>
+                      <p className="text-[10px] text-slate-400 mt-1">{isSavingPhoto ? 'Menyimpan foto...' : 'Format JPG/PNG maks 5MB. Gunakan foto formal/semi-formal.'}</p>
                     </div>
                   </div>
                 </div>
@@ -1121,14 +1282,16 @@ export default function App() {
                   Setelah diaktifkan admin, nama, foto, nomor WhatsApp, dan kota Anda tampil di Direktori Agen yang bisa dilihat semua orang.
                 </p>
 
-                <button
-                  type="submit"
-                  disabled={isSaving}
-                  className="w-full py-4 bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-black rounded-2xl shadow-xl hover:shadow-amber-500/20 transition-all flex items-center justify-center gap-2 text-base cursor-pointer mt-4"
-                >
-                  <Sparkles className="w-5 h-5" />
-                  {isSaving ? 'Menyimpan...' : 'Simpan & Buat Kartu Agen Sekarang'}
-                </button>
+                {!isLocked && (
+                  <button
+                    type="submit"
+                    disabled={isSaving}
+                    className="w-full py-4 bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-black rounded-2xl shadow-xl hover:shadow-amber-500/20 transition-all flex items-center justify-center gap-2 text-base cursor-pointer mt-4"
+                  >
+                    <Sparkles className="w-5 h-5" />
+                    {isSaving ? 'Menyimpan...' : 'Simpan & Buat Kartu Agen Sekarang'}
+                  </button>
+                )}
               </form>
             </div>
 
@@ -1636,12 +1799,23 @@ export default function App() {
                                     role: a.role,
                                     templateType: a.templateType,
                                     photo: a.photoPath ? a.photoUrl : null,
-                                  })
+                                  }, null)
                                 }
                                 className="p-2.5 mr-2 bg-emerald-500/20 hover:bg-emerald-500/40 text-emerald-300 rounded-xl transition cursor-pointer shadow-md active:scale-95"
                                 title="Buka Kartu Agen"
                               >
                                 <Download className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setNewPin(null);
+                                  setPinAgent(a);
+                                }}
+                                className="p-2.5 mr-2 bg-amber-500/20 hover:bg-amber-500/40 text-amber-300 rounded-xl transition cursor-pointer shadow-md active:scale-95"
+                                title="Buat PIN Agen"
+                              >
+                                <KeyRound className="w-4 h-4" />
                               </button>
                               <button
                                 type="button"
@@ -1723,6 +1897,58 @@ export default function App() {
       </main>
 
       {/* Delete Confirmation Modal */}
+      {pinAgent && (
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div role="dialog" aria-label="PIN agen" className="bg-slate-800 border border-slate-700 rounded-3xl p-6 max-w-sm w-full shadow-2xl text-center space-y-4">
+            <div className="w-12 h-12 bg-amber-500/20 text-amber-400 rounded-2xl flex items-center justify-center mx-auto">
+              <KeyRound className="w-6 h-6" />
+            </div>
+            <h3 className="text-lg font-bold text-white">PIN untuk {pinAgent.fullName}</h3>
+            {newPin ? (
+              <>
+                <p className="text-3xl font-mono font-black text-amber-400 tracking-widest">{newPin}</p>
+                <p className="text-xs text-slate-300">PIN ini hanya tampil sekali. Kirim ke nomor WhatsApp yang terdaftar.</p>
+              </>
+            ) : (
+              <p className="text-xs text-slate-300">Buat PIN baru untuk agen ini? Jika sudah punya PIN, PIN lamanya tidak berlaku lagi.</p>
+            )}
+            <div className="flex gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPinAgent(null);
+                  setNewPin(null);
+                }}
+                className="flex-1 py-2.5 bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-xl text-xs font-bold transition cursor-pointer"
+              >
+                {newPin ? 'Tutup' : 'Batal'}
+              </button>
+              {newPin ? (
+                <a
+                  href={`https://wa.me/${pinAgent.phone.replace(/^0/, '62')}?text=${encodeURIComponent(
+                    `Assalamu'alaikum ${pinAgent.fullName}, PIN akun agen UmrahBISA Anda adalah ${newPin}. Buka ${window.location.origin}, tekan "Sudah terdaftar?", lalu masuk dengan nomor WhatsApp ini dan PIN tersebut untuk mengganti foto atau mengunduh kartu. Jangan berikan PIN ini kepada siapa pun.`
+                  )}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition"
+                >
+                  Kirim lewat WA
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={createPin}
+                  disabled={isCreatingPin}
+                  className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                >
+                  {isCreatingPin ? 'Membuat...' : 'Buat PIN'}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {agentToDelete && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-slate-800 border border-slate-700 rounded-3xl p-6 max-w-sm w-full shadow-2xl text-center space-y-4">
