@@ -392,6 +392,95 @@ export default function App() {
     }
   };
 
+  // Tampilkan lagi kartu agen yang sudah terdaftar, dengan nomor ID yang sama
+  const openCard = async (agent: {
+    kode: string;
+    fullName: string;
+    phone: string;
+    city: string;
+    branch: string;
+    role: string;
+    templateType: AgentRecord['templateType'];
+    photo: string | null;
+  }) => {
+    let photo = PLACEHOLDER_PHOTO;
+    if (agent.photo) {
+      try {
+        const response = await fetch(agent.photo);
+        if (response.ok) {
+          const blob = await response.blob();
+          photo = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result as string);
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(blob);
+          });
+        }
+      } catch {
+        // Kartu tetap dibuka; foto bisa dipilih lagi di formulir
+      }
+    }
+    setFullName(agent.fullName);
+    setPhone(agent.phone);
+    setCity(agent.city);
+    setBranch(agent.branch);
+    setRole(agent.role);
+    setTemplateType(agent.templateType);
+    setPhotoFile(null);
+    setPhotoUrl(photo);
+    setUniqueCode(agent.kode);
+    // Tombol simpan tidak mendaftarkan agen ini sekali lagi
+    registeredRef.current = {
+      key: JSON.stringify([agent.fullName, agent.phone, agent.city, agent.branch, agent.role]),
+      kode: agent.kode,
+      pendingPhoto: null,
+    };
+    setIsCardGenerated(true);
+    setActiveTab('generator');
+    setReopenNote(
+      `Kartu ${agent.kode} sudah terbuka. Pilih desain, lalu unduh PNG atau PDF, dan ulangi untuk desain lain.` +
+        (photo === PLACEHOLDER_PHOTO
+          ? ' Fotonya belum tersedia, jadi pilih lagi di formulir. Foto itu hanya dipakai di kartu, tidak disimpan ke direktori.'
+          : '')
+    );
+  };
+
+  const [showReopen, setShowReopen] = useState(false);
+  const [reopenName, setReopenName] = useState('');
+  const [reopenPhone, setReopenPhone] = useState('');
+  const [reopenNote, setReopenNote] = useState<string | null>(null);
+  const [isReopening, setIsReopening] = useState(false);
+
+  const handleReopen = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsReopening(true);
+    setReopenNote(null);
+    try {
+      const { data, error } = await supabase.rpc('cari_kartu_agen', { p_nama: reopenName, p_no_wa: reopenPhone });
+      if (error) throw error;
+      const row = data[0];
+      if (!row) {
+        setReopenNote('Kartu tidak ditemukan. Tulis nama lengkap persis seperti saat mendaftar, atau nomor ID, dan nomor WhatsApp yang didaftarkan.');
+        return;
+      }
+      const urls = await signPhotos([row]);
+      await openCard({
+        kode: row.kode,
+        fullName: row.nama_lengkap,
+        phone: row.no_wa,
+        city: row.kota,
+        branch: row.perwakilan || '',
+        role: row.jabatan,
+        templateType: row.template,
+        photo: urls.get(row.foto_path) || null,
+      });
+    } catch (err) {
+      setReopenNote(`Kartu belum bisa dibuka. ${pesanError(err)}`);
+    } finally {
+      setIsReopening(false);
+    }
+  };
+
   const generateCardCanvas = async (): Promise<HTMLCanvasElement> => {
     const canvas = document.createElement('canvas');
     const isIdCard = templateType === 'idcard';
@@ -838,6 +927,48 @@ export default function App() {
                   <h2 className="text-xl font-bold text-white">Formulir Profil & ID Agen</h2>
                   <p className="text-xs text-slate-400">Isi data diri Anda untuk membuat kartu resmi & twibbon instan</p>
                 </div>
+              </div>
+
+              <div className="mb-6 bg-slate-900/60 border border-slate-700 rounded-2xl p-4 space-y-3">
+                <button
+                  type="button"
+                  aria-expanded={showReopen}
+                  onClick={() => setShowReopen((v) => !v)}
+                  className="w-full flex items-center gap-2 text-left text-sm font-semibold text-amber-400 cursor-pointer"
+                >
+                  <Download className="w-4 h-4 shrink-0" />
+                  Sudah terdaftar? Unduh ulang kartu Anda
+                </button>
+                {showReopen && (
+                  <form onSubmit={handleReopen} className="space-y-3">
+                    <input
+                      type="text"
+                      required
+                      aria-label="Nama terdaftar atau nomor ID"
+                      placeholder="Nama terdaftar atau nomor ID"
+                      value={reopenName}
+                      onChange={(e) => setReopenName(e.target.value)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 text-sm"
+                    />
+                    <input
+                      type="tel"
+                      required
+                      aria-label="Nomor WhatsApp terdaftar"
+                      placeholder="Nomor WhatsApp terdaftar"
+                      value={reopenPhone}
+                      onChange={(e) => setReopenPhone(e.target.value)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 text-sm"
+                    />
+                    <button
+                      type="submit"
+                      disabled={isReopening}
+                      className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-sm cursor-pointer disabled:opacity-50"
+                    >
+                      {isReopening ? 'Mencari...' : 'Buka Kartu Saya'}
+                    </button>
+                  </form>
+                )}
+                {reopenNote && <p role="status" className="text-xs text-slate-300 leading-relaxed">{reopenNote}</p>}
               </div>
 
               <form onSubmit={handleGenerate} className="space-y-5">
@@ -1492,7 +1623,26 @@ export default function App() {
                                 <option value="nonaktif">Nonaktif</option>
                               </select>
                             </td>
-                            <td className="p-4 text-right">
+                            <td className="p-4 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openCard({
+                                    kode: a.uniqueCode,
+                                    fullName: a.fullName,
+                                    phone: a.phone,
+                                    city: a.city,
+                                    branch: a.branch === '-' ? '' : a.branch,
+                                    role: a.role,
+                                    templateType: a.templateType,
+                                    photo: a.photoPath ? a.photoUrl : null,
+                                  })
+                                }
+                                className="p-2.5 mr-2 bg-emerald-500/20 hover:bg-emerald-500/40 text-emerald-300 rounded-xl transition cursor-pointer shadow-md active:scale-95"
+                                title="Buka Kartu Agen"
+                              >
+                                <Download className="w-4 h-4" />
+                              </button>
                               <button
                                 type="button"
                                 onClick={(e) => {
