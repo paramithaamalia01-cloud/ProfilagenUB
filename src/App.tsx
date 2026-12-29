@@ -1127,7 +1127,7 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
                   <div>
                     <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
                       Kota / Domisili *
@@ -1145,11 +1145,11 @@ export default function App() {
 
                   <div>
                     <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
-                      Perwakilan
+                      Perwakilan/Agen Daerah Mana
                     </label>
                     <input
                       type="text"
-                      placeholder={isLocked ? '-' : 'Cth: Perwakilan Utama Jakarta'}
+                      placeholder={isLocked ? '-' : 'Cth: Agen Bogor'}
                       readOnly={isLocked}
                       value={branch}
                       onChange={(e) => setBranch(e.target.value)}
@@ -1830,7 +1830,7 @@ export default function App() {
                   <h3 className="font-bold text-white text-base">✨ Cara Menggunakan Kartu & Profil Agen:</h3>
                   <ol className="list-decimal list-inside space-y-2 text-xs text-slate-300 pl-2">
                     <li>Masuk ke menu <strong>Buat Kartu & Profil</strong>.</li>
-                    <li>Isi nama lengkap beserta gelar, nomor WhatsApp aktif, kota asal, dan cabang perwakilan.</li>
+                    <li>Isi nama lengkap beserta gelar, nomor WhatsApp aktif, kota asal, serta perwakilan atau agen daerah mana.</li>
                     <li>Upload foto formal terbaik Anda.</li>
                     <li>Pilih jenis template yang diinginkan (ID Card, Twibbon Feed, Foto Profil, atau Banner Story).</li>
                     <li>Klik <strong>Simpan & Buat Kartu Agen</strong>, lalu download hasilnya untuk dibagikan di WhatsApp, Instagram, atau Facebook Anda!</li>
