@@ -26,11 +26,11 @@ import {
   ExternalLink,
   Info,
   KeyRound,
-  RefreshCw,
   Eye
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import confetti from 'canvas-confetti';
+import { supabase, pesanError } from './supabase';
 
 interface AgentRecord {
   id: string;
@@ -44,70 +44,97 @@ interface AgentRecord {
   photoUrl: string;
   templateType: 'idcard' | 'twibbon' | 'square' | 'banner';
   createdAt: string;
+  photoPath?: string | null;
+  status?: 'menunggu' | 'aktif' | 'nonaktif';
 }
 
-const INITIAL_AGENTS: AgentRecord[] = [
-  {
-    id: '1',
-    uniqueCode: 'UB-88201',
-    fullName: 'H. Ahmad Fauzi, Lc.',
-    phone: '081234567890',
-    city: 'Jakarta Selatan',
-    branch: 'Perwakilan Utama Jakarta',
-    role: 'Kantor Perwakilan Agen',
-    tagline: 'Umrah BISA, Semua BISA Umrah',
-    photoUrl: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="150" height="150" viewBox="0 0 24 24" fill="%23047857"><circle cx="12" cy="8" r="4" fill="%23f59e0b"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6" fill="%23047857"/></svg>',
-    templateType: 'idcard',
-    createdAt: new Date().toISOString()
-  },
-  {
-    id: '2',
-    uniqueCode: 'UB-88202',
-    fullName: 'Siti Nurhaliza, S.Sos',
-    phone: '085678901234',
-    city: 'Surabaya',
-    branch: 'Perwakilan Jawa Timur',
-    role: 'Agen',
-    tagline: 'Umrah BISA, Semua BISA Umrah',
-    photoUrl: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="150" height="150" viewBox="0 0 24 24" fill="%23047857"><circle cx="12" cy="8" r="4" fill="%23f59e0b"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6" fill="%23047857"/></svg>',
-    templateType: 'twibbon',
-    createdAt: new Date().toISOString()
+const PLACEHOLDER_PHOTO =
+  'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="150" height="150" viewBox="0 0 24 24" fill="none" stroke="%23047857" stroke-width="1.5"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/></svg>';
+const PHOTO_BUCKET = 'foto-agen';
+const PAGE_SIZE = 500;
+const OLD_AGENTS_KEY = 'umrahbisa_agents_db';
+const UPLOADED_KEY = 'umrahbisa_agents_uploaded';
+
+/** Data agen versi lama di browser ini yang belum diunggah (dua contoh bawaan tidak dihitung). */
+function readOldLocalAgents(): AgentRecord[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(OLD_AGENTS_KEY) || '[]') as AgentRecord[];
+    const uploaded = JSON.parse(localStorage.getItem(UPLOADED_KEY) || '[]') as string[];
+    return saved.filter((a) => a.id !== '1' && a.id !== '2' && !uploaded.includes(a.id));
+  } catch {
+    return [];
   }
-];
+}
+
+async function fetchAgents(): Promise<AgentRecord[]> {
+  const agents: AgentRecord[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await supabase
+      .from('agen')
+      .select('id, kode, nama_lengkap, no_wa, kota, perwakilan, jabatan, tagline, template, foto_path, status, dibuat_pada')
+      .order('dibuat_pada', { ascending: false })
+      .order('id')
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) throw error;
+
+    // Bucket foto bersifat privat, jadi foto dibuka lewat tautan sementara
+    const paths = data.flatMap((row) => (row.foto_path ? [row.foto_path] : []));
+    const urls = new Map<string, string>();
+    if (paths.length > 0) {
+      const { data: signed } = await supabase.storage.from(PHOTO_BUCKET).createSignedUrls(paths, 3600);
+      signed?.forEach((item) => {
+        if (item.path && item.signedUrl) urls.set(item.path, item.signedUrl);
+      });
+    }
+    for (const row of data) {
+      agents.push({
+        id: row.id,
+        uniqueCode: row.kode,
+        fullName: row.nama_lengkap,
+        phone: row.no_wa,
+        city: row.kota,
+        branch: row.perwakilan || '-',
+        role: row.jabatan,
+        tagline: row.tagline,
+        photoUrl: urls.get(row.foto_path) || PLACEHOLDER_PHOTO,
+        photoPath: row.foto_path,
+        templateType: row.template,
+        status: row.status,
+        createdAt: row.dibuat_pada,
+      });
+    }
+    if (data.length < PAGE_SIZE) return agents;
+  }
+}
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<'generator' | 'directory' | 'admin' | 'guide'>('generator');
-  const [agents, setAgents] = useState<AgentRecord[]>(() => {
-    const saved = localStorage.getItem('umrahbisa_agents_db');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch {
-        return INITIAL_AGENTS;
-      }
-    }
-    return INITIAL_AGENTS;
-  });
+  const [agents, setAgents] = useState<AgentRecord[]>([]);
+  const [oldLocalAgents, setOldLocalAgents] = useState(readOldLocalAgents);
+  const [isUploadingOld, setIsUploadingOld] = useState(false);
 
   // Form state
   const [fullName, setFullName] = useState('');
-  const [uniqueCode, setUniqueCode] = useState(() => {
-    const nextNum = agents.length + 1;
-    return String(nextNum).padStart(5, '0');
-  });
+  const [uniqueCode, setUniqueCode] = useState('');
   const [phone, setPhone] = useState('');
   const [city, setCity] = useState('');
   const [branch, setBranch] = useState('');
   const [role, setRole] = useState('Agen');
   const [tagline] = useState('Umrah BISA, Semua BISA Umrah');
-  const [photoUrl, setPhotoUrl] = useState('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="150" height="150" viewBox="0 0 24 24" fill="none" stroke="%23047857" stroke-width="1.5"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/></svg>');
+  const [photoUrl, setPhotoUrl] = useState(PLACEHOLDER_PHOTO);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const registeredRef = useRef<{ key: string; kode: string } | null>(null);
   const [templateType, setTemplateType] = useState<'idcard' | 'twibbon' | 'square' | 'banner'>('idcard');
   const [isCardGenerated, setIsCardGenerated] = useState(false);
 
   // Admin state
+  const [staffId, setStaffId] = useState<string | null>(null);
   const [isAdminLoggedIn, setIsAdminLoggedIn] = useState(false);
-  const [adminPinInput, setAdminPinInput] = useState('');
-  const [adminPin] = useState('1924'); // default pin
+  const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const [adminError, setAdminError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedAgentForView, setSelectedAgentForView] = useState<AgentRecord | null>(null);
 
@@ -116,12 +143,60 @@ export default function App() {
   const cardRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    localStorage.setItem('umrahbisa_agents_db', JSON.stringify(agents));
-  }, [agents]);
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      setStaffId(session?.user.id ?? null);
+    });
+    return () => data.subscription.unsubscribe();
+  }, []);
+
+  // Data agen hanya dimuat untuk akun staf yang sudah diaktifkan admin
+  useEffect(() => {
+    if (!staffId) {
+      setIsAdminLoggedIn(false);
+      setAgents([]);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data: profile, error } = await supabase
+          .from('profil_pengguna')
+          .select('aktif')
+          .eq('id', staffId)
+          .maybeSingle();
+        if (error) throw error;
+        if (!profile?.aktif) {
+          if (cancelled) return;
+          setAdminError('Akun ini belum diaktifkan oleh admin.');
+          await supabase.auth.signOut({ scope: 'local' });
+          return;
+        }
+        const loaded = await fetchAgents();
+        if (cancelled) return;
+        setAgents(loaded);
+        setAdminError(null);
+        setPasswordInput('');
+        setIsAdminLoggedIn(true);
+      } catch (err) {
+        if (!cancelled) setAdminError(pesanError(err));
+      } finally {
+        if (!cancelled) setIsLoggingIn(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [staffId]);
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+        alert('Foto harus JPG atau PNG dengan ukuran maksimal 5MB.');
+        e.target.value = '';
+        return;
+      }
+      setPhotoFile(file);
       const reader = new FileReader();
       reader.onloadend = () => {
         setPhotoUrl(reader.result as string);
@@ -130,36 +205,68 @@ export default function App() {
     }
   };
 
-  const handleGenerate = (e: React.FormEvent) => {
+  // Foto hanya bisa disimpan oleh staf; pendaftar umum tetap memakainya di kartu yang diunduh
+  const uploadPhoto = async (kode: string, file: File) => {
+    const path = `${kode}-${Date.now()}.${file.type === 'image/png' ? 'png' : 'jpg'}`;
+    const { error: uploadError } = await supabase.storage
+      .from(PHOTO_BUCKET)
+      .upload(path, file, { contentType: file.type });
+    if (uploadError) throw uploadError;
+    const { error } = await supabase.from('agen').update({ foto_path: path }).eq('kode', kode);
+    if (error) throw error;
+  };
+
+  const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!fullName || !phone || !city) {
       alert('Mohon lengkapi Nama Lengkap, No. WhatsApp, dan Kota/Domisili!');
       return;
     }
 
-    const newAgent: AgentRecord = {
-      id: Date.now().toString(),
-      uniqueCode: uniqueCode || `UB-${Math.floor(10000 + Math.random() * 90000)}`,
-      fullName,
-      phone,
-      city,
-      branch,
-      role,
-      tagline,
-      photoUrl,
-      templateType,
-      createdAt: new Date().toISOString()
-    };
-
-    setAgents([newAgent, ...agents]);
-    setIsCardGenerated(true);
-    confetti({
-      particleCount: 100,
-      spread: 70,
-      origin: { y: 0.6 }
-    });
-
-    alert('Berhasil! Kartu & Profil Agen Anda telah dibuat dan tersimpan di database privat.');
+    setIsSaving(true);
+    try {
+      // Klik ulang dengan data yang sama tidak mendaftarkan agen dua kali
+      const key = JSON.stringify([fullName, phone, city, branch, role]);
+      let kode = registeredRef.current?.key === key ? registeredRef.current.kode : null;
+      let photoNote = '';
+      if (!kode) {
+        const register = () =>
+          supabase.rpc('daftar_agen', {
+            p_nama: fullName,
+            p_no_wa: phone,
+            p_kota: city,
+            p_perwakilan: branch || null,
+            p_jabatan: role,
+            p_template: templateType,
+          });
+        let { data, error } = await register();
+        // Nomor urut bisa sudah dipakai agen lama yang diunggah; percobaan berikutnya mendapat nomor baru
+        for (let i = 0; i < 20 && error?.code === '23505'; i++) ({ data, error } = await register());
+        if (error) throw error;
+        kode = data as string;
+        registeredRef.current = { key, kode };
+        if (isAdminLoggedIn) {
+          try {
+            if (photoFile) await uploadPhoto(kode, photoFile);
+            setAgents(await fetchAgents());
+          } catch (err) {
+            photoNote = ` Namun foto atau daftar agen gagal diperbarui: ${pesanError(err)}`;
+          }
+        }
+      }
+      setUniqueCode(kode);
+      setIsCardGenerated(true);
+      confetti({
+        particleCount: 100,
+        spread: 70,
+        origin: { y: 0.6 }
+      });
+      alert(`Berhasil! Data agen tersimpan di database dengan nomor ID ${kode}.${photoNote}`);
+    } catch (err) {
+      alert(`Data agen belum tersimpan. ${pesanError(err)}`);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const generateCardCanvas = async (): Promise<HTMLCanvasElement> => {
@@ -403,14 +510,77 @@ export default function App() {
     }
   };
 
-  const handleAdminLogin = (e: React.FormEvent) => {
+  const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (adminPinInput === adminPin) {
-      setIsAdminLoggedIn(true);
-      setAdminPinInput('');
-    } else {
-      alert('PIN Admin Salah! (Default PIN: 1924)');
+    setIsLoggingIn(true);
+    setAdminError(null);
+    if (staffId) await supabase.auth.signOut({ scope: 'local' });
+    const { error } = await supabase.auth.signInWithPassword({ email: emailInput.trim(), password: passwordInput });
+    if (error) {
+      setAdminError(pesanError(error));
+      setIsLoggingIn(false);
     }
+  };
+
+  // Pindahkan data agen lama dari browser ini ke database. Data di browser tidak dihapus, hanya ditandai.
+  const uploadOldAgents = async () => {
+    setIsUploadingOld(true);
+    const problems: string[] = [];
+    let saved = 0;
+    for (const old of oldLocalAgents) {
+      try {
+        const row = {
+          nama_lengkap: old.fullName.trim(),
+          no_wa: old.phone.replace(/[^0-9]/g, '').replace(/^62/, '0'),
+          kota: old.city.trim(),
+          perwakilan: old.branch?.trim() || null,
+          jabatan: old.role === 'Kantor Perwakilan Agen' ? old.role : 'Agen',
+          template: old.templateType,
+          dibuat_pada: old.createdAt,
+        };
+        // Nomor ID lama dipertahankan supaya cocok dengan kartu yang sudah dibagikan
+        let result = await supabase.from('agen').insert({ ...row, kode: old.uniqueCode }).select('kode').single();
+        for (let i = 0; i < 20 && result.error?.code === '23505'; i++) {
+          result = await supabase.from('agen').insert(row).select('kode').single();
+        }
+        if (result.error) throw result.error;
+        const kode = result.data.kode as string;
+        saved += 1;
+        const uploaded = JSON.parse(localStorage.getItem(UPLOADED_KEY) || '[]') as string[];
+        localStorage.setItem(UPLOADED_KEY, JSON.stringify([...uploaded, old.id]));
+        if (kode !== old.uniqueCode) {
+          problems.push(`${old.fullName}: nomor ${old.uniqueCode} sudah dipakai, nomor barunya ${kode}.`);
+        }
+        const type = old.photoUrl.match(/^data:(image\/(?:jpeg|png));base64,/)?.[1];
+        if (type) {
+          try {
+            const blob = await (await fetch(old.photoUrl)).blob();
+            await uploadPhoto(kode, new File([blob], kode, { type }));
+          } catch (err) {
+            problems.push(`${old.fullName}: data masuk, tetapi foto gagal diunggah. ${pesanError(err)}`);
+          }
+        }
+      } catch (err) {
+        problems.push(`${old.fullName}: belum masuk. ${pesanError(err)}`);
+      }
+    }
+    setOldLocalAgents(readOldLocalAgents());
+    try {
+      setAgents(await fetchAgents());
+    } catch (err) {
+      problems.push(`Daftar agen gagal dimuat ulang. ${pesanError(err)}`);
+    }
+    setIsUploadingOld(false);
+    alert([`${saved} data agen masuk ke database.`, ...problems].join('\n'));
+  };
+
+  const changeStatus = async (id: string, status: AgentRecord['status']) => {
+    const { error } = await supabase.from('agen').update({ status }).eq('id', id);
+    if (error) {
+      alert(`Status belum berubah. ${pesanError(error)}`);
+      return;
+    }
+    setAgents((prev) => prev.map((a) => (a.id === id ? { ...a, status } : a)));
   };
 
   const exportToCSV = () => {
@@ -434,11 +604,18 @@ export default function App() {
     setAgentToDelete(id);
   };
 
-  const executeDelete = () => {
+  const executeDelete = async () => {
     if (!agentToDelete) return;
-    const updated = agents.filter(a => a.id !== agentToDelete);
-    setAgents(updated);
-    localStorage.setItem('umrahbisa_agents_db', JSON.stringify(updated));
+    const { data, error } = await supabase.from('agen').delete().eq('id', agentToDelete).select('foto_path');
+    // RLS tidak memberi error saat ditolak, hanya tidak menghapus baris apa pun
+    if (error || data.length === 0) {
+      alert(error ? pesanError(error) : 'Data tidak terhapus. Hanya admin yang bisa menghapus agen.');
+      setAgentToDelete(null);
+      return;
+    }
+    const photoPath = data[0].foto_path;
+    if (photoPath) await supabase.storage.from(PHOTO_BUCKET).remove([photoPath]);
+    setAgents((prev) => prev.filter(a => a.id !== agentToDelete));
     if (selectedAgentForView?.id === agentToDelete) {
       setSelectedAgentForView(null);
     }
@@ -493,7 +670,7 @@ export default function App() {
               }`}
             >
               <UserCheck className="w-4 h-4" />
-              Direktori Agen ({agents.length})
+              Direktori Agen{isAdminLoggedIn && ` (${agents.length})`}
             </button>
             <button
               onClick={() => setActiveTab('admin')}
@@ -560,22 +737,13 @@ export default function App() {
                     <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
                       Nomor ID Agen / Referensi
                     </label>
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={uniqueCode}
-                        onChange={(e) => setUniqueCode(e.target.value)}
-                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-amber-400 font-mono font-bold focus:outline-none focus:border-emerald-500 text-sm"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setUniqueCode(`UB-${Math.floor(10000 + Math.random() * 90000)}`)}
-                        className="px-3 bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-xl text-xs font-medium transition"
-                        title="Acak Kode"
-                      >
-                        <RefreshCw className="w-4 h-4" />
-                      </button>
-                    </div>
+                    <input
+                      type="text"
+                      readOnly
+                      value={uniqueCode}
+                      placeholder="Otomatis setelah disimpan"
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-amber-400 font-mono font-bold placeholder-slate-500 placeholder:font-normal focus:outline-none text-sm"
+                    />
                   </div>
 
                   <div>
@@ -686,7 +854,7 @@ export default function App() {
                     <div className="flex-1">
                       <input
                         type="file"
-                        accept="image/*"
+                        accept="image/jpeg,image/png"
                         onChange={handleImageUpload}
                         className="w-full text-xs text-slate-400 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-emerald-600 file:text-white hover:file:bg-emerald-500 cursor-pointer"
                       />
@@ -697,10 +865,11 @@ export default function App() {
 
                 <button
                   type="submit"
+                  disabled={isSaving}
                   className="w-full py-4 bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-black rounded-2xl shadow-xl hover:shadow-amber-500/20 transition-all flex items-center justify-center gap-2 text-base cursor-pointer mt-4"
                 >
                   <Sparkles className="w-5 h-5" />
-                  Simpan & Buat Kartu Agen Sekarang
+                  {isSaving ? 'Menyimpan...' : 'Simpan & Buat Kartu Agen Sekarang'}
                 </button>
               </form>
             </div>
@@ -1008,7 +1177,7 @@ export default function App() {
               {filteredAgents.length === 0 && (
                 <div className="col-span-full py-12 text-center text-slate-400">
                   <User className="w-12 h-12 mx-auto mb-3 opacity-40" />
-                  <p>Tidak ada agen yang ditemukan.</p>
+                  <p>{isAdminLoggedIn ? 'Tidak ada agen yang ditemukan.' : 'Masuk sebagai staf di menu Database Admin untuk melihat daftar agen.'}</p>
                 </div>
               )}
             </div>
@@ -1025,26 +1194,40 @@ export default function App() {
                 </div>
                 <h2 className="text-xl font-bold text-white mb-2">Database Privat Manajemen (100% Terenkripsi)</h2>
                 <p className="text-xs text-slate-300 mb-6 leading-relaxed">
-                  Area khusus manajemen PT. Alzam Mandiri Wisata. <strong className="text-amber-400">Data bersifat privat dan tidak dapat dilihat oleh user/pengunjung manapun</strong> tanpa autentikasi PIN Admin yang sah.
+                  Area khusus manajemen PT. Alzam Mandiri Wisata. <strong className="text-amber-400">Data bersifat privat dan tidak dapat dilihat oleh user/pengunjung manapun</strong> tanpa akun staf yang sudah diaktifkan.
                 </p>
 
                 <form onSubmit={handleAdminLogin} className="space-y-4">
-                  <div>
-                    <input
-                      type="password"
-                      placeholder="Masukkan PIN Admin"
-                      value={adminPinInput}
-                      onChange={(e) => setAdminPinInput(e.target.value)}
-                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-center text-white text-lg tracking-widest focus:outline-none focus:border-amber-400"
-                      maxLength={6}
-                    />
-                  </div>
+                  <input
+                    type="email"
+                    required
+                    placeholder="Email staf"
+                    aria-label="Email staf"
+                    autoComplete="username"
+                    value={emailInput}
+                    onChange={(e) => setEmailInput(e.target.value)}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:border-amber-400"
+                  />
+                  <input
+                    type="password"
+                    required
+                    placeholder="Kata sandi"
+                    aria-label="Kata sandi"
+                    autoComplete="current-password"
+                    value={passwordInput}
+                    onChange={(e) => setPasswordInput(e.target.value)}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:border-amber-400"
+                  />
+                  {adminError && (
+                    <p role="alert" className="text-xs text-red-300 bg-red-500/10 border border-red-500/30 rounded-xl p-3">{adminError}</p>
+                  )}
                   <button
                     type="submit"
+                    disabled={isLoggingIn}
                     className="w-full py-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl shadow-lg transition text-sm flex items-center justify-center gap-2"
                   >
                     <KeyRound className="w-4 h-4" />
-                    Buka Database Privat
+                    {isLoggingIn ? 'Memeriksa...' : 'Buka Database Privat'}
                   </button>
                 </form>
               </div>
@@ -1087,15 +1270,28 @@ export default function App() {
                           Export CSV
                         </button>
                         <button
-                          onClick={() => setIsAdminLoggedIn(false)}
+                          onClick={() => supabase.auth.signOut({ scope: 'local' })}
                           className="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-xl text-xs font-bold"
                         >
-                          Lock
+                          Keluar
                         </button>
                       </div>
                     </div>
                   </div>
                 </div>
+
+                {oldLocalAgents.length > 0 && (
+                  <div className="bg-amber-400/10 border border-amber-400/40 rounded-2xl p-4 text-xs text-amber-100 flex flex-wrap items-center justify-between gap-3">
+                    <span>Ada {oldLocalAgents.length} data agen versi lama yang hanya tersimpan di browser ini dan belum masuk database.</span>
+                    <button
+                      onClick={uploadOldAgents}
+                      disabled={isUploadingOld}
+                      className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl font-bold disabled:opacity-50"
+                    >
+                      {isUploadingOld ? 'Mengunggah...' : `Unggah ${oldLocalAgents.length} data ke database`}
+                    </button>
+                  </div>
+                )}
 
                 {/* Agents Table */}
                 <div className="bg-slate-800 border border-slate-700 rounded-3xl shadow-xl overflow-hidden">
@@ -1123,6 +1319,7 @@ export default function App() {
                           <th className="p-4">Kota / Perwakilan</th>
                           <th className="p-4">Jabatan</th>
                           <th className="p-4">Tanggal</th>
+                          <th className="p-4">Status</th>
                           <th className="p-4 text-right">Aksi</th>
                         </tr>
                       </thead>
@@ -1141,6 +1338,18 @@ export default function App() {
                             <td className="p-4 text-slate-300">{a.city} <span className="text-[10px] text-slate-500 block">{a.branch}</span></td>
                             <td className="p-4 text-slate-300">{a.role}</td>
                             <td className="p-4 text-slate-400">{new Date(a.createdAt).toLocaleDateString('id-ID')}</td>
+                            <td className="p-4">
+                              <select
+                                aria-label={`Status ${a.fullName}`}
+                                value={a.status}
+                                onChange={(e) => changeStatus(a.id, e.target.value as AgentRecord['status'])}
+                                className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-white"
+                              >
+                                <option value="menunggu">Menunggu</option>
+                                <option value="aktif">Aktif</option>
+                                <option value="nonaktif">Nonaktif</option>
+                              </select>
+                            </td>
                             <td className="p-4 text-right">
                               <button
                                 type="button"
@@ -1211,7 +1420,7 @@ export default function App() {
                 <div className="space-y-3">
                   <h3 className="font-bold text-white text-base">🔒 Keamanan & Database Privat</h3>
                   <p className="text-xs text-slate-300">
-                    Seluruh data agen yang diinput melalui aplikasi ini tersimpan secara aman di database privat perusahaan yang hanya dapat diakses oleh manajemen pusat PT. Alzam Mandiri Wisata melalui PIN Khusus Admin.
+                    Seluruh data agen yang diinput melalui aplikasi ini tersimpan secara aman di database privat perusahaan yang hanya dapat diakses oleh manajemen pusat PT. Alzam Mandiri Wisata melalui akun staf.
                   </p>
                 </div>
               </div>
