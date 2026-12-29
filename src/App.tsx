@@ -482,6 +482,27 @@ export default function App() {
     );
   };
 
+  // Tanpa PIN: hanya membuka kartu untuk diunduh, tidak bisa mengubah data tersimpan
+  const openAgentCard = async (a: AgentRecord) => {
+    setOpeningId(a.id);
+    try {
+      await openCard({
+        kode: a.uniqueCode,
+        fullName: a.fullName,
+        phone: a.phone,
+        city: a.city,
+        branch: a.branch === '-' ? '' : a.branch,
+        role: a.role,
+        templateType: a.templateType,
+        photo: a.photoUrl === PLACEHOLDER_PHOTO ? null : a.photoUrl,
+      }, null);
+      window.scrollTo({ top: 0 });
+    } finally {
+      setOpeningId(null);
+    }
+  };
+
+  const [openingId, setOpeningId] = useState<string | null>(null);
   const closeCard = () => {
     setFullName('');
     setPhone('');
@@ -1576,11 +1597,21 @@ export default function App() {
                     )}
                   </div>
 
-                  <div className="pt-4 border-t border-slate-700 flex items-center justify-between">
+                  <div className="pt-4 border-t border-slate-700 flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[10px] text-slate-500">
                       Terdaftar: {new Date(agent.createdAt).toLocaleDateString('id-ID')}
                     </span>
                     <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openAgentCard(agent)}
+                        disabled={openingId !== null}
+                        aria-label={`Unduh kartu ${agent.fullName}`}
+                        className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-xs font-bold flex items-center gap-1 shadow cursor-pointer disabled:opacity-50"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        {openingId === agent.id ? 'Membuka...' : 'Unduh Kartu'}
+                      </button>
                       <a
                         href={`https://wa.me/${agent.phone.replace(/^0/, '62')}`}
                         target="_blank"
@@ -1789,18 +1820,7 @@ export default function App() {
                             <td className="p-4 text-right whitespace-nowrap">
                               <button
                                 type="button"
-                                onClick={() =>
-                                  openCard({
-                                    kode: a.uniqueCode,
-                                    fullName: a.fullName,
-                                    phone: a.phone,
-                                    city: a.city,
-                                    branch: a.branch === '-' ? '' : a.branch,
-                                    role: a.role,
-                                    templateType: a.templateType,
-                                    photo: a.photoPath ? a.photoUrl : null,
-                                  }, null)
-                                }
+                                onClick={() => openAgentCard(a)}
                                 className="p-2.5 mr-2 bg-emerald-500/20 hover:bg-emerald-500/40 text-emerald-300 rounded-xl transition cursor-pointer shadow-md active:scale-95"
                                 title="Buka Kartu Agen"
                               >
