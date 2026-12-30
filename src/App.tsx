@@ -26,7 +26,8 @@ import {
   ExternalLink,
   Info,
   KeyRound,
-  Eye
+  Eye,
+  Pencil
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import confetti from 'canvas-confetti';
@@ -892,6 +893,53 @@ export default function App() {
       return;
     }
     setAgents((prev) => prev.map((a) => (a.id === id ? { ...a, status } : a)));
+  };
+
+  // Staf mengubah data agen; aturan nama, nomor, dan kantor kembar dijaga database
+  const [agentToEdit, setAgentToEdit] = useState<AgentRecord | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+  const openEdit = (agent: AgentRecord) => {
+    setEditError(null);
+    setAgentToEdit(agent);
+  };
+
+  const saveEdit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!agentToEdit) return;
+    const form = new FormData(e.currentTarget);
+    const value = (name: string) => String(form.get(name) ?? '').trim();
+    setEditError(null);
+    setIsSavingEdit(true);
+    try {
+      const { data, error } = await supabase
+        .from('agen')
+        .update({
+          nama_lengkap: value('nama'),
+          no_wa: value('no_wa'),
+          kota: value('kota'),
+          perwakilan: value('perwakilan') || null,
+          jabatan: value('jabatan'),
+        })
+        .eq('id', agentToEdit.id)
+        .select('nama_lengkap, no_wa, kota, perwakilan, jabatan');
+      if (error) throw error;
+      // RLS tidak memberi error saat ditolak, hanya tidak mengubah baris apa pun
+      if (data.length === 0) throw new Error('Agen ini sudah dihapus atau akun Anda tidak punya izin.');
+      const row = data[0];
+      setAgents((prev) =>
+        prev.map((a) =>
+          a.id === agentToEdit.id
+            ? { ...a, fullName: row.nama_lengkap, phone: row.no_wa, city: row.kota, branch: row.perwakilan || '-', role: row.jabatan }
+            : a
+        )
+      );
+      setAgentToEdit(null);
+    } catch (err) {
+      setEditError(`Perubahan belum tersimpan. ${pesanError(err)}`);
+    } finally {
+      setIsSavingEdit(false);
+    }
   };
 
   const exportToCSV = () => {
@@ -1772,6 +1820,15 @@ export default function App() {
                             <td className="p-4 text-right whitespace-nowrap">
                               <button
                                 type="button"
+                                onClick={() => openEdit(a)}
+                                className="p-2.5 mr-2 bg-amber-500/20 hover:bg-amber-500/40 text-amber-300 rounded-xl transition cursor-pointer shadow-md active:scale-95"
+                                title="Edit Data Agen"
+                                aria-label={`Edit data ${a.fullName}`}
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => openAgentCard(a)}
                                 className="p-2.5 mr-2 bg-emerald-500/20 hover:bg-emerald-500/40 text-emerald-300 rounded-xl transition cursor-pointer shadow-md active:scale-95"
                                 title="Buka Kartu Agen"
@@ -1856,6 +1913,66 @@ export default function App() {
         )}
 
       </main>
+
+      {/* Edit Modal */}
+      {isAdminLoggedIn && agentToEdit && (
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <form
+            onSubmit={saveEdit}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="edit-judul"
+            className="bg-slate-800 border border-slate-700 rounded-3xl p-6 max-w-md w-full max-h-full overflow-y-auto shadow-2xl space-y-4"
+          >
+            <h3 id="edit-judul" className="text-lg font-bold text-white">
+              Edit Data Agen <span className="font-mono text-amber-400">{agentToEdit.uniqueCode}</span>
+            </h3>
+            <div>
+              <label htmlFor="edit-nama" className="block text-xs font-semibold text-slate-300 mb-1.5">Nama Lengkap *</label>
+              <input id="edit-nama" name="nama" defaultValue={agentToEdit.fullName} required minLength={2} maxLength={150} autoFocus className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:border-amber-400" />
+            </div>
+            <div>
+              <label htmlFor="edit-no_wa" className="block text-xs font-semibold text-slate-300 mb-1.5">No. WhatsApp / HP *</label>
+              <input id="edit-no_wa" name="no_wa" defaultValue={agentToEdit.phone} type="tel" required minLength={8} maxLength={25} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:border-amber-400" />
+            </div>
+            <div>
+              <label htmlFor="edit-kota" className="block text-xs font-semibold text-slate-300 mb-1.5">Kota / Domisili *</label>
+              <input id="edit-kota" name="kota" defaultValue={agentToEdit.city} required minLength={2} maxLength={100} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:border-amber-400" />
+            </div>
+            <div>
+              <label htmlFor="edit-perwakilan" className="block text-xs font-semibold text-slate-300 mb-1.5">Perwakilan/Agen Daerah Mana</label>
+              <input id="edit-perwakilan" name="perwakilan" defaultValue={agentToEdit.branch === '-' ? '' : agentToEdit.branch} maxLength={150} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:border-amber-400" />
+            </div>
+            <div>
+              <label htmlFor="edit-jabatan" className="block text-xs font-semibold text-slate-300 mb-1.5">Jabatan / Posisi *</label>
+              <select id="edit-jabatan" name="jabatan" defaultValue={agentToEdit.role} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:border-amber-400">
+                <option value="Agen">Agen</option>
+                <option value="Kantor Perwakilan Agen">Kantor Perwakilan Agen</option>
+              </select>
+            </div>
+            {editError && (
+              <p role="alert" className="text-xs text-red-300 bg-red-500/10 border border-red-500/30 rounded-xl p-3">{editError}</p>
+            )}
+            <div className="flex gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setAgentToEdit(null)}
+                disabled={isSavingEdit}
+                className="flex-1 py-2.5 bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-xl text-xs font-bold transition cursor-pointer disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={isSavingEdit}
+                className="flex-1 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-xs font-bold transition cursor-pointer disabled:opacity-50"
+              >
+                {isSavingEdit ? 'Menyimpan...' : 'Simpan Perubahan'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Delete Confirmation Modal */}
       {agentToDelete && (
