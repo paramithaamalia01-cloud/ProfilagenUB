@@ -1290,7 +1290,7 @@ export default function App() {
                 </div>
 
                 <p className="text-[11px] text-slate-400">
-                  Selain foto, data tidak bisa diubah setelah disimpan. Setelah diaktifkan admin, nama, foto, nomor WhatsApp, dan kota Anda tampil di Direktori Agen yang bisa dilihat semua orang.
+                  Selain foto, data tidak bisa diubah setelah disimpan. Setelah disimpan, nama, foto, nomor WhatsApp, dan kota Anda langsung tampil di Direktori Agen yang bisa dilihat semua orang.
                 </p>
 
                 {!isLocked && (
@@ -1508,7 +1508,7 @@ export default function App() {
                   </div>
 
                   <p className="text-xs text-slate-400 text-center mt-4">
-                    💡 Data Anda tersimpan di database perusahaan. Setelah diaktifkan, nama, foto, nomor WhatsApp, dan kota Anda tampil di Direktori Agen untuk umum.
+                    💡 Data Anda tersimpan di database perusahaan. Nama, foto, nomor WhatsApp, dan kota Anda tampil di Direktori Agen untuk umum.
                   </p>
                 </div>
               )}
@@ -1904,7 +1904,7 @@ export default function App() {
                 <div className="space-y-3">
                   <h3 className="font-bold text-white text-base">🔒 Keamanan & Database Privat</h3>
                   <p className="text-xs text-slate-300">
-                    Seluruh data agen yang diinput melalui aplikasi ini tersimpan di database perusahaan. Setelah agen diaktifkan, nama, nomor ID, nomor WhatsApp, kota, cabang, dan jabatannya tampil di Direktori Agen yang bisa dilihat semua orang. Data lainnya dan perubahan data hanya bisa diakses manajemen melalui akun staf.
+                    Seluruh data agen yang diinput melalui aplikasi ini tersimpan di database perusahaan. Setelah agen mendaftar, nama, foto, nomor ID, nomor WhatsApp, kota, perwakilan, dan jabatannya langsung tampil di Direktori Agen yang bisa dilihat semua orang. Data lainnya dan perubahan data hanya bisa diakses manajemen melalui akun staf.
                   </p>
                 </div>
               </div>
