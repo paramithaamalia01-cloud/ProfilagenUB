@@ -27,6 +27,26 @@ export default defineConfig(() => {
           }
         },
       },
+      // Halaman /direktori: isi sama dengan index.html, dengan judul sendiri untuk pratinjau tautan
+      {
+        name: 'halaman-direktori',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const distDir = path.resolve(__dirname, 'dist');
+          const html = fs
+            .readFileSync(path.join(distDir, 'index.html'), 'utf8')
+            .replaceAll('UmrahBISA - Generator ID & Foto Profil Agen Resmi', 'Direktori Agen Resmi UmrahBISA')
+            .replaceAll(
+              'Aplikasi pembuat kartu ID, twibbon, dan foto profil agen resmi PT Alzam Mandiri Wisata (UmrahBISA)',
+              'Cari agen resmi PT Alzam Mandiri Wisata (UmrahBISA) di kota Anda dan hubungi lewat WhatsApp'
+            );
+          fs.mkdirSync(path.join(distDir, 'direktori'), {recursive: true});
+          fs.writeFileSync(path.join(distDir, 'direktori/index.html'), html);
+        },
+      },
     ],
     // Pre-bundle pre-installed React hook libraries at boot so lazy discovery
     // with HMR disabled cannot split React across mismatched .vite/deps hashes.

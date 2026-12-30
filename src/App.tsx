@@ -211,7 +211,14 @@ async function fetchPublicAgents(): Promise<AgentRecord[]> {
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'generator' | 'directory' | 'admin' | 'guide'>('generator');
+  // Alamat /direktori langsung membuka direktori agen, supaya tautannya bisa dibagikan
+  const [activeTab, setActiveTab] = useState<'generator' | 'directory' | 'admin' | 'guide'>(() =>
+    /^\/direktori\/?$/.test(window.location.pathname) ? 'directory' : 'generator'
+  );
+  useEffect(() => {
+    const path = activeTab === 'directory' ? '/direktori' : '/';
+    if (window.location.pathname !== path) window.history.replaceState(null, '', path);
+  }, [activeTab]);
   const [agents, setAgents] = useState<AgentRecord[]>([]);
   const [publicAgents, setPublicAgents] = useState<AgentRecord[]>([]);
   const [directoryState, setDirectoryState] = useState<'memuat' | 'siap' | 'gagal'>('memuat');
