@@ -987,6 +987,24 @@ export default function App() {
     a.city.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
+  const isOffice = (a: AgentRecord) => a.role === 'Kantor Perwakilan Agen';
+  const directoryGroups = [
+    {
+      id: 'kantor-perwakilan',
+      title: 'Kantor Perwakilan',
+      note: 'Kantor resmi yang mewakili UmrahBISA di daerahnya.',
+      isOffice: true,
+      agents: filteredAgents.filter(isOffice),
+    },
+    {
+      id: 'agen',
+      title: 'Agen',
+      note: 'Agen perorangan resmi UmrahBISA.',
+      isOffice: false,
+      agents: filteredAgents.filter((a) => !isOffice(a)),
+    },
+  ];
+
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col font-sans">
       {/* Top Banner / Header */}
@@ -1538,95 +1556,139 @@ export default function App() {
               </div>
             </div>
 
-            {/* Grid of Agents */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {filteredAgents.map((agent) => (
-                <div
-                  key={agent.id}
-                  className="bg-slate-800/90 border border-slate-700 rounded-3xl p-6 shadow-xl flex flex-col justify-between hover:border-emerald-500/50 transition"
-                >
-                  <div>
-                    <div className="flex items-start justify-between gap-4 mb-4">
-                      <div className="flex items-center gap-3">
-                        <img
-                          src={agent.photoUrl}
-                          alt={agent.fullName}
-                          className="w-14 h-14 rounded-2xl object-cover border-2 border-amber-400 shadow-md"
-                        />
+            {/* Kantor perwakilan dan agen ditampilkan terpisah */}
+            {filteredAgents.length > 0 && (
+              <nav aria-label="Bagian direktori" className="grid grid-cols-2 gap-3">
+                {directoryGroups.map((group) => (
+                  <button
+                    key={group.id}
+                    type="button"
+                    onClick={() => document.getElementById(group.id)?.scrollIntoView({ behavior: 'smooth' })}
+                    disabled={group.agents.length === 0}
+                    className={`rounded-2xl border px-3 py-3 text-sm font-bold flex flex-wrap items-center justify-center gap-x-2 cursor-pointer transition disabled:opacity-40 disabled:cursor-default ${
+                      group.isOffice
+                        ? 'bg-amber-400 border-amber-300 text-slate-950 hover:bg-amber-300'
+                        : 'bg-emerald-700 border-emerald-500 text-white hover:bg-emerald-600'
+                    }`}
+                  >
+                    {group.isOffice ? <Building2 className="w-4 h-4" /> : <User className="w-4 h-4" />}
+                    {group.title}
+                    <span>({group.agents.length})</span>
+                  </button>
+                ))}
+              </nav>
+            )}
+
+            {directoryGroups
+              .filter((group) => group.agents.length > 0)
+              .map((group) => (
+                <section key={group.id} id={group.id} aria-labelledby={`${group.id}-judul`} className="scroll-mt-56 md:scroll-mt-44 lg:scroll-mt-28 space-y-4">
+                  <div className={`border-l-4 pl-4 ${group.isOffice ? 'border-amber-400' : 'border-emerald-500'}`}>
+                    <h3 id={`${group.id}-judul`} className={`text-lg font-bold ${group.isOffice ? 'text-amber-400' : 'text-emerald-400'}`}>
+                      {group.title} <span className="text-sm font-semibold text-slate-400">({group.agents.length})</span>
+                    </h3>
+                    <p className="text-xs text-slate-400">{group.note}</p>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                    {group.agents.map((agent) => (
+                      <div
+                        key={agent.id}
+                        className={`border rounded-3xl p-6 shadow-xl flex flex-col justify-between transition ${
+                          group.isOffice
+                            ? 'bg-amber-950/40 border-amber-400/70 hover:border-amber-300'
+                            : 'bg-slate-800/90 border-slate-700 hover:border-emerald-500/50'
+                        }`}
+                      >
                         <div>
-                          <h3 className="font-bold text-white text-base">{agent.fullName}</h3>
-                          <span className="text-xs font-mono text-amber-400 font-semibold bg-amber-400/10 px-2 py-0.5 rounded-md inline-block mt-0.5">
-                            {agent.uniqueCode}
+                          {group.isOffice && (
+                            <span className="mb-3 inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-2.5 py-1 text-[11px] font-bold text-slate-950">
+                              <Building2 className="w-3.5 h-3.5" />
+                              Kantor Perwakilan
+                            </span>
+                          )}
+                          <div className="flex items-start justify-between gap-4 mb-4">
+                            <div className="flex items-center gap-3">
+                              <img
+                                src={agent.photoUrl}
+                                alt={agent.fullName}
+                                className="w-14 h-14 rounded-2xl object-cover border-2 border-amber-400 shadow-md"
+                              />
+                              <div>
+                                <h3 className="font-bold text-white text-base">{agent.fullName}</h3>
+                                <span className="text-xs font-mono text-amber-400 font-semibold bg-amber-400/10 px-2 py-0.5 rounded-md inline-block mt-0.5">
+                                  {agent.uniqueCode}
+                                </span>
+                              </div>
+                            </div>
+                            <span className="text-[10px] bg-emerald-900 text-emerald-200 border border-emerald-700 px-2 py-1 rounded-lg">
+                              {agent.city}
+                            </span>
+                          </div>
+
+                          <div className="space-y-1.5 text-xs text-slate-300 mb-4 bg-slate-900/60 p-3 rounded-xl border border-slate-800">
+                            <p className="flex items-center gap-2">
+                              <Building2 className="w-3.5 h-3.5 text-emerald-400" />
+                              <span>Cabang: <strong>{agent.branch}</strong></span>
+                            </p>
+                            <p className="flex items-center gap-2">
+                              <Phone className="w-3.5 h-3.5 text-emerald-400" />
+                              <span>WhatsApp: <strong className="text-amber-300">{agent.phone}</strong></span>
+                            </p>
+                            <p className="flex items-center gap-2">
+                              <Award className="w-3.5 h-3.5 text-amber-400" />
+                              <span>Jabatan: <strong>{agent.role}</strong></span>
+                            </p>
+                          </div>
+
+                          {agent.tagline && (
+                            <p className="text-xs italic text-slate-400 mb-4 bg-slate-900/40 p-2.5 rounded-lg border border-slate-800">
+                              "{agent.tagline}"
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="pt-4 border-t border-slate-700 flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[10px] text-slate-500">
+                            Terdaftar: {new Date(agent.createdAt).toLocaleDateString('id-ID')}
                           </span>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openAgentCard(agent)}
+                              disabled={openingId !== null}
+                              aria-label={`Unduh kartu ${agent.fullName}`}
+                              className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-xs font-bold flex items-center gap-1 shadow cursor-pointer disabled:opacity-50"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              {openingId === agent.id ? 'Membuka...' : 'Unduh Kartu'}
+                            </button>
+                            <a
+                              href={`https://wa.me/${agent.phone.replace(/^0/, '62')}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-medium flex items-center gap-1 shadow"
+                            >
+                              <Share2 className="w-3.5 h-3.5" />
+                              Chat WA
+                            </a>
+                          </div>
                         </div>
                       </div>
-                      <span className="text-[10px] bg-emerald-900 text-emerald-200 border border-emerald-700 px-2 py-1 rounded-lg">
-                        {agent.city}
-                      </span>
-                    </div>
-
-                    <div className="space-y-1.5 text-xs text-slate-300 mb-4 bg-slate-900/60 p-3 rounded-xl border border-slate-800">
-                      <p className="flex items-center gap-2">
-                        <Building2 className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>Cabang: <strong>{agent.branch}</strong></span>
-                      </p>
-                      <p className="flex items-center gap-2">
-                        <Phone className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>WhatsApp: <strong className="text-amber-300">{agent.phone}</strong></span>
-                      </p>
-                      <p className="flex items-center gap-2">
-                        <Award className="w-3.5 h-3.5 text-amber-400" />
-                        <span>Jabatan: <strong>{agent.role}</strong></span>
-                      </p>
-                    </div>
-
-                    {agent.tagline && (
-                      <p className="text-xs italic text-slate-400 mb-4 bg-slate-900/40 p-2.5 rounded-lg border border-slate-800">
-                        "{agent.tagline}"
-                      </p>
-                    )}
+                    ))}
                   </div>
-
-                  <div className="pt-4 border-t border-slate-700 flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[10px] text-slate-500">
-                      Terdaftar: {new Date(agent.createdAt).toLocaleDateString('id-ID')}
-                    </span>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => openAgentCard(agent)}
-                        disabled={openingId !== null}
-                        aria-label={`Unduh kartu ${agent.fullName}`}
-                        className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-xs font-bold flex items-center gap-1 shadow cursor-pointer disabled:opacity-50"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        {openingId === agent.id ? 'Membuka...' : 'Unduh Kartu'}
-                      </button>
-                      <a
-                        href={`https://wa.me/${agent.phone.replace(/^0/, '62')}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-medium flex items-center gap-1 shadow"
-                      >
-                        <Share2 className="w-3.5 h-3.5" />
-                        Chat WA
-                      </a>
-                    </div>
-                  </div>
-                </div>
+                </section>
               ))}
 
-              {filteredAgents.length === 0 && (
-                <div className="col-span-full py-12 text-center text-slate-400">
-                  <User className="w-12 h-12 mx-auto mb-3 opacity-40" />
-                  <p>{isAdminLoggedIn || directoryState === 'siap'
-                    ? 'Tidak ada agen yang ditemukan.'
-                    : directoryState === 'gagal'
-                    ? 'Direktori gagal dimuat. Periksa koneksi internet, lalu buka tab ini lagi.'
-                    : 'Memuat direktori...'}</p>
-                </div>
-              )}
-            </div>
+            {filteredAgents.length === 0 && (
+              <div className="py-12 text-center text-slate-400">
+                <User className="w-12 h-12 mx-auto mb-3 opacity-40" />
+                <p>{isAdminLoggedIn || directoryState === 'siap'
+                  ? 'Tidak ada agen yang ditemukan.'
+                  : directoryState === 'gagal'
+                  ? 'Direktori gagal dimuat. Periksa koneksi internet, lalu buka tab ini lagi.'
+                  : 'Memuat direktori...'}</p>
+              </div>
+            )}
           </div>
         )}
 
